@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using Domotica.API.Data;
 using Domotica.API.Data.Entities;
 using Domotica.API.Models;
@@ -71,7 +71,8 @@ namespace Domotica.API.Services
                     // Settings por defecto
                     property.Settings = new DevicePropertySettings
                     {
-                        IsPrincipal = false
+                        IsPrincipal = false,
+                        IsVisible   = true
                     };
 
                     _db.DeviceProperties.Add(property);
@@ -124,12 +125,12 @@ namespace Domotica.API.Services
             return caps.Select(MapToDto).ToList();
         }
 
-        /// <summary>Devuelve todas las propiedades de un dispositivo (para el dashboard).</summary>
+        /// <summary>Devuelve solo las propiedades visibles de un dispositivo (para el dashboard).</summary>
         public async Task<List<DevicePropertyDto>> GetVisiblePropertiesAsync(string ieeeAddress)
         {
             var caps = await _db.DeviceProperties
                 .Include(c => c.Settings)
-                .Where(c => c.DeviceId == ieeeAddress)
+                .Where(c => c.DeviceId == ieeeAddress && (c.Settings == null || c.Settings.IsVisible))
                 .OrderBy(c => c.PropertyName)
                 .ToListAsync();
 
@@ -150,8 +151,9 @@ namespace Domotica.API.Services
                 _db.DevicePropertySettings.Add(settings);
             }
 
-            settings.CustomLabel  = request.CustomLabel;
-            settings.IsPrincipal   = request.IsPrincipal;
+            settings.CustomLabel = request.CustomLabel;
+            settings.IsVisible   = request.IsVisible;
+            settings.IsPrincipal = request.IsPrincipal;
 
             await _db.SaveChangesAsync();
         }
@@ -178,6 +180,7 @@ namespace Domotica.API.Services
                 Id          = c.Settings.Id,
                 PropertyId  = c.Settings.PropertyId,
                 CustomLabel = c.Settings.CustomLabel,
+                IsVisible   = c.Settings.IsVisible,
                 IsPrincipal = c.Settings.IsPrincipal
             }
         };
