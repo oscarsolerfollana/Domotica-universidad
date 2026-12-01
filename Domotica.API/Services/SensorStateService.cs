@@ -4,7 +4,7 @@ namespace Domotica.API.Services
 {
     /// <summary>
     /// Servicio que mantiene el estado centralizado de todos los sensores
-    /// Con validación de timestamp y sincronización thread-safe
+    /// Con validaciÃ³n de timestamp y sincronizaciÃ³n thread-safe
     /// </summary>
     public class SensorStateService
     {
@@ -30,7 +30,7 @@ namespace Domotica.API.Services
         }
 
         /// <summary>
-        /// Actualiza el estado de cualquier dispositivo de forma genérica (sin lógica por tipo).
+        /// Actualiza el estado de cualquier dispositivo de forma genÃ©rica (sin lÃ³gica por tipo).
         /// </summary>
         public void SetSensorState(string sensorName, SensorStateData state)
         {
@@ -54,12 +54,12 @@ namespace Domotica.API.Services
         public string Type { get; set; } = string.Empty;
 
         /// <summary>
-        /// Última vez que se actualizó el estado (timestamp del mensaje MQTT)
+        /// Ãšltima vez que se actualizÃ³ el estado (timestamp del mensaje MQTT)
         /// </summary>
         public DateTime LastUpdate { get; set; }
 
         /// <summary>
-        /// Timestamp monotónico (Environment.TickCount64 en ms) del momento en que se procesó el mensaje.
+        /// Marca de tiempo monotÃ³nica (ticks UTC, estrictamente creciente) asignada al recibir el mensaje MQTT.
         /// Permite al cliente descartar mensajes llegados fuera de orden.
         /// </summary>
         public long MonotonicTimestamp { get; set; }

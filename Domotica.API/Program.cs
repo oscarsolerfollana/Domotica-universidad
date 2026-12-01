@@ -50,6 +50,7 @@ builder.Services.AddSingleton<IDeviceEventBus, DeviceEventBus>();
 builder.Services.AddSingleton<HomeModeService>();
 builder.Services.AddSingleton<RuleEngineService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<RuleEngineService>());
+builder.Services.AddSingleton<IRuleEngine>(sp => sp.GetRequiredService<RuleEngineService>());
 builder.Services.AddScoped<HomeElementsService>();
 builder.Services.AddScoped<ScenesService>();
 builder.Services.AddScoped<ICameraService, CameraService>();
@@ -60,11 +61,24 @@ builder.Services.AddSingleton<IOnvifService, OnvifService>();
 builder.Services.AddHostedService(provider => (MqttService)provider.GetRequiredService<IMqttService>());
 builder.Services.AddHttpClient<IMediaMtxService, MediaMtxService>();
 builder.Services.AddControllers();
+builder.Services.AddProblemDetails();
 
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
 
 var app = builder.Build();
+
+// Errores no controlados: respuesta ProblemDetails uniforme.
+// Si no hay conexión con el bróker MQTT se devuelve 503 en vez de 500.
+app.UseExceptionHandler(errorApp => errorApp.Run(async context =>
+{
+    var ex = context.Features.Get<Microsoft.AspNetCore.Diagnostics.IExceptionHandlerFeature>()?.Error;
+    var (status, title) = ex is MqttNotConnectedException
+        ? (StatusCodes.Status503ServiceUnavailable, "Bróker MQTT no disponible")
+        : (StatusCodes.Status500InternalServerError, "Error interno del servidor");
+    context.Response.StatusCode = status;
+    await Results.Problem(statusCode: status, title: title).ExecuteAsync(context);
+}));
 
 // Inicializar el esquema de la BD una única vez al arranque
 using (var scope = app.Services.CreateScope())

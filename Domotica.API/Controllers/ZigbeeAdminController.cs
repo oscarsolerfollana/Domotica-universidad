@@ -86,7 +86,7 @@ namespace Domotica.API.Controllers
             }
             catch (TimeoutException)
             {
-                return StatusCode(504, new { error = "Timeout esperando confirmaci髇 del rename" });
+                return StatusCode(504, new { error = "Timeout esperando confirmaci贸n del rename" });
             }
             catch (InvalidOperationException ex)
             {
@@ -99,10 +99,10 @@ namespace Domotica.API.Controllers
             }
         }
 
-        // -- API din醡ica de capacidades ------------------------------------
+        // -- API din谩mica de capacidades ------------------------------------
 
         /// <summary>
-        /// Devuelve todas las capacidades de un dispositivo con su configuraci髇.
+        /// Devuelve todas las capacidades de un dispositivo con su configuraci贸n.
         /// </summary>
         [HttpGet("devices/{ieeeAddress}/properties")]
         public async Task<IActionResult> GetProperties(string ieeeAddress)
@@ -112,7 +112,7 @@ namespace Domotica.API.Controllers
         }
 
         /// <summary>
-        /// Devuelve s髄o las capacidades visibles y habilitadas (para el dashboard).
+        /// Devuelve s贸lo las capacidades visibles y habilitadas (para el dashboard).
         /// </summary>
         [HttpGet("devices/{ieeeAddress}/properties/visible")]
         public async Task<IActionResult> GetVisibleProperties(string ieeeAddress)
@@ -122,7 +122,7 @@ namespace Domotica.API.Controllers
         }
 
         /// <summary>
-        /// Guarda la configuraci髇 de visualizaci髇 de una propiedad.
+        /// Guarda la configuraci贸n de visualizaci贸n de una propiedad.
         /// </summary>
         [HttpPost("properties/settings")]
         public async Task<IActionResult> SaveSettings([FromBody] SavePropertySettingsRequest request)
@@ -132,7 +132,7 @@ namespace Domotica.API.Controllers
         }
 
         /// <summary>
-        /// Devuelve los 鷏timos valores conocidos de todas las propiedades de un dispositivo.
+        /// Devuelve los 煤ltimos valores conocidos de todas las propiedades de un dispositivo.
         /// </summary>
         [HttpGet("devices/{ieeeAddress}/property-values")]
         public async Task<IActionResult> GetPropertyValues(string ieeeAddress)
@@ -158,7 +158,7 @@ namespace Domotica.API.Controllers
         }
 
         /// <summary>
-        /// Env韆 un comando de escritura a un dispositivo Zigbee v韆 MQTT.
+        /// Env铆a un comando de escritura a un dispositivo Zigbee v铆a MQTT.
         /// POST api/zigbee/set
         /// Body: { "friendlyName": "...", "property": "state", "value": "ON" }
         /// </summary>

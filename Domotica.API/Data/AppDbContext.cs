@@ -85,6 +85,17 @@ namespace Domotica.API.Data
             AddColumnIfMissing("Alerts", "Dismissed",   "INTEGER NOT NULL DEFAULT 0");
             AddColumnIfMissing("Alerts", "DismissedAt", "TEXT NULL");
 
+            // Un único valor por dispositivo y propiedad. Antes de crear el índice se eliminan
+            // los duplicados que hubieran podido quedar de versiones anteriores.
+            cmd.CommandText =
+                "DELETE FROM \"DevicePropertyValues\" WHERE \"Id\" NOT IN (" +
+                "SELECT MAX(\"Id\") FROM \"DevicePropertyValues\" GROUP BY \"DeviceId\", \"PropertyName\")";
+            cmd.ExecuteNonQuery();
+            cmd.CommandText =
+                "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_DevicePropertyValues_DeviceId_PropertyName\" " +
+                "ON \"DevicePropertyValues\" (\"DeviceId\", \"PropertyName\")";
+            cmd.ExecuteNonQuery();
+
             conn.Close();
         }
 
@@ -94,6 +105,10 @@ namespace Domotica.API.Data
 
             modelBuilder.Entity<DeviceProperty>()
                 .HasIndex(c => new { c.DeviceId, c.PropertyName })
+                .IsUnique();
+
+            modelBuilder.Entity<DevicePropertyValue>()
+                .HasIndex(v => new { v.DeviceId, v.PropertyName })
                 .IsUnique();
 
             modelBuilder.Entity<DeviceProperty>()

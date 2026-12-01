@@ -1,4 +1,5 @@
 ﻿using System.Text;
+using System.Threading.Channels;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using Domotica.API.Data;
@@ -29,7 +30,19 @@ public class MqttService : BackgroundService, IMqttService
     private List<ZigbeeDevice> _devices = new();
     private TaskCompletionSource<bool>? _waitForDevicesUpdate;
     private TaskCompletionSource<bool>? _waitForRenameResponse;
-    private long _messageVersion = 0;
+
+    // Marca de tiempo monotónica basada en ticks UTC: crece siempre, también tras reiniciar la API,
+    // así el cliente no descarta como "antiguos" los mensajes posteriores a un reinicio.
+    private long _lastTimestamp = DateTime.UtcNow.Ticks;
+
+    // Cola de mensajes recibidos. Un único consumidor los procesa en el orden de llegada,
+    // lo que evita condiciones de carrera al actualizar el estado y la base de datos.
+    private readonly Channel<ReceivedMessage> _queue = Channel.CreateUnbounded<ReceivedMessage>(
+        new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
+
+    private CancellationToken _stoppingToken;
+
+    private readonly record struct ReceivedMessage(string Topic, string Payload, long Timestamp);
 
     public MqttService(ILogger<MqttService> logger,
                        ZigbeePairingService zigbeePairingService,
@@ -57,13 +70,19 @@ public class MqttService : BackgroundService, IMqttService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        _stoppingToken = stoppingToken;
         _client.ConnectedAsync += OnConnected;
         _client.ApplicationMessageReceivedAsync += OnMessageReceived;
         _client.DisconnectedAsync += OnDisconnected;
 
         await ConnectWithRetryAsync(stoppingToken);
 
-        try { await Task.Delay(Timeout.Infinite, stoppingToken); }
+        try
+        {
+            // Consumidor único de la cola: procesa los mensajes de uno en uno y en orden
+            await foreach (var msg in _queue.Reader.ReadAllAsync(stoppingToken))
+                await ProcessMessage(msg);
+        }
         catch (OperationCanceledException) { }
 
         if (_client.IsConnected)
@@ -89,41 +108,69 @@ public class MqttService : BackgroundService, IMqttService
 
     private async Task OnConnected(MqttClientConnectedEventArgs arg)
     {
-        _logger.LogInformation("MQTT Connected");
+        _logger.LogInformation("[MQTT] Conectado al bróker");
 
-        await SubscribeAsync("zigbee2mqtt/#");
+        try
+        {
+            await SubscribeAsync("zigbee2mqtt/#");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "[MQTT] No se pudo suscribir a zigbee2mqtt/#");
+        }
     }
 
     private async Task OnDisconnected(MqttClientDisconnectedEventArgs arg)
     {
-        _logger.LogWarning("[MQTT] Desconectado del broker. Reconectando en 5 s…");
-        await Task.Delay(TimeSpan.FromSeconds(5));
+        // Durante el apagado de la aplicación no se reconecta
+        if (_stoppingToken.IsCancellationRequested)
+            return;
+
+        _logger.LogWarning("[MQTT] Desconectado del bróker. Reconectando en 5 s…");
         try
         {
-            await _client.ReconnectAsync();
+            await Task.Delay(TimeSpan.FromSeconds(5), _stoppingToken);
+            await _client.ReconnectAsync(_stoppingToken);
         }
+        catch (OperationCanceledException) { }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "[MQTT] Error al reconectar. Se reintentará en el próximo disconnect.");
+            _logger.LogError(ex, "[MQTT] Error al reconectar. Se reintentará en la próxima desconexión.");
         }
     }
 
     private Task OnMessageReceived(MqttApplicationMessageReceivedEventArgs e)
     {
-        _ = ProcessMessage(e);
+        // Se copian topic y payload en el momento de recibirlos (el búfer del cliente se reutiliza)
+        var msg = new ReceivedMessage(
+            e.ApplicationMessage.Topic,
+            Encoding.UTF8.GetString(e.ApplicationMessage.Payload),
+            NextTimestamp());
+
+        _queue.Writer.TryWrite(msg);
         return Task.CompletedTask;
     }
 
-    private async Task ProcessMessage(MqttApplicationMessageReceivedEventArgs e)
+    /// <summary>Devuelve una marca de tiempo estrictamente creciente (ticks UTC).</summary>
+    private long NextTimestamp()
     {
-        var monoTimestamp = Interlocked.Increment(ref _messageVersion);
+        while (true)
+        {
+            var last = Interlocked.Read(ref _lastTimestamp);
+            var next = Math.Max(last + 1, DateTime.UtcNow.Ticks);
+            if (Interlocked.CompareExchange(ref _lastTimestamp, next, last) == last)
+                return next;
+        }
+    }
 
-        await Task.Yield();
+    private async Task ProcessMessage(ReceivedMessage msg)
+    {
+        var monoTimestamp = msg.Timestamp;
 
         try
         {
-            var topic = e.ApplicationMessage.Topic;
-            var payload = Encoding.UTF8.GetString(e.ApplicationMessage.Payload);
+            var topic = msg.Topic;
+            var payload = msg.Payload;
 
             if (topic == "zigbee2mqtt/bridge/info")
             {
@@ -298,7 +345,7 @@ public class MqttService : BackgroundService, IMqttService
                 foreach (var kv in data)
                 {
                     var cacheKey = $"{device.IeeeAddress}:{kv.Key}";
-                    var newVal   = kv.Value?.ToString() ?? string.Empty;
+                    var newVal   = kv.Value.ToString() ?? string.Empty;
 
                     if (_lastKnownValues.TryGetValue(cacheKey, out var prevVal))
                     {
@@ -467,12 +514,18 @@ public class MqttService : BackgroundService, IMqttService
             .WithQualityOfServiceLevel(MQTTnet.Protocol.MqttQualityOfServiceLevel.AtLeastOnce)
             .Build();
 
+        if (!_client.IsConnected)
+            throw new MqttNotConnectedException($"No hay conexión con el bróker MQTT; no se pudo publicar en {topic}");
+
         try
         {
             await _client.PublishAsync(message);
-
         }
-        catch { }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "[MQTT] Error al publicar en {Topic}", topic);
+            throw;
+        }
     }
 
     public async Task SubscribeAsync(string topic)
@@ -481,7 +534,11 @@ public class MqttService : BackgroundService, IMqttService
         {
             await _client.SubscribeAsync(topic);
         }
-        catch { }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "[MQTT] Error al suscribirse a {Topic}", topic);
+            throw;
+        }
     }
 
     public async Task StartPairingAsync(int seconds = 60)
@@ -590,10 +647,7 @@ public class MqttService : BackgroundService, IMqttService
         Label    = e.label,
         Features = e.features?.Select(MapExposeDto).ToList()
     };
-
-    /// <summary>
-    /// Determina el DeviceKind a partir de la descripción del dispositivo.
-    /// </summary>
-    private static DeviceKind MapKindFromDevice(string? description)
-        => DeviceKindHelper.FromDescription(description);
 }
+
+/// <summary>Se lanza al intentar publicar sin conexión con el bróker.</summary>
+public class MqttNotConnectedException(string message) : Exception(message);
