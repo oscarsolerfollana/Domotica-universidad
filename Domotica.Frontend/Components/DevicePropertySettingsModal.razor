@@ -1,0 +1,178 @@
+@using System.Net.Http.Json
+@using Domotica.Shared
+@using Domotica.Shared.Models
+
+@* CU08 Configurar propiedades visibles: etiqueta, visibilidad y propiedad principal de cada propiedad del dispositivo. *@
+
+@if (IsOpen && Device != null)
+{
+    <div style="position:fixed; inset:0; background:rgba(0,0,0,0.4); z-index:9998;" @onclick="Close"></div>
+
+    <div style="position:fixed; top:50%; left:50%; transform:translate(-50%,-50%);
+        background:white; padding:24px; border-radius:12px; width:560px; max-width:95vw; max-height:85vh; overflow:auto;
+        box-shadow:0 10px 25px rgba(0,0,0,0.2); z-index:9999;">
+
+        <h3 style="margin:0 0 4px 0;">Propiedades de @Device.friendly_name</h3>
+        <p style="margin:0 0 16px 0; color:#666; font-size:13px;">
+            Elige qué propiedades se muestran, con qué nombre y cuál es la principal en el panel.
+        </p>
+
+        @if (_loading)
+        {
+            <p>Cargando propiedades…</p>
+        }
+        else if (_rows.Count == 0)
+        {
+            <p>Este dispositivo no tiene propiedades.</p>
+        }
+        else
+        {
+            <table style="width:100%; border-collapse:collapse; font-size:13px;">
+                <thead>
+                    <tr style="text-align:left; border-bottom:1px solid #ddd;">
+                        <th style="padding:6px;">Propiedad</th>
+                        <th style="padding:6px;">Etiqueta</th>
+                        <th style="padding:6px; text-align:center;">Visible</th>
+                        <th style="padding:6px; text-align:center;">Principal</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in _rows)
+                    {
+                        <tr style="border-bottom:1px solid #f0f0f0;">
+                            <td style="padding:6px;">@row.Property.PropertyName</td>
+                            <td style="padding:6px;">
+                                <input type="text" @bind="row.CustomLabel" placeholder="@row.Property.Label"
+                                       style="width:100%; padding:4px 6px; border:1px solid #ddd; border-radius:4px; box-sizing:border-box;" />
+                            </td>
+                            <td style="padding:6px; text-align:center;">
+                                <input type="checkbox" @bind="row.IsVisible" />
+                            </td>
+                            <td style="padding:6px; text-align:center;">
+                                <input type="radio" name="principal" checked="@row.IsPrincipal"
+                                       @onchange="() => SetPrincipal(row)" />
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+
+        @if (!string.IsNullOrWhiteSpace(_error))
+        {
+            <div style="margin-top:12px; padding:10px; background:#ffebee; color:#c62828; border-radius:6px; font-size:13px;">
+                @_error
+            </div>
+        }
+
+        <div style="display:flex; justify-content:flex-end; gap:12px; margin-top:20px;">
+            <button style="padding:8px 16px; background:#f0f0f0; border:1px solid #ddd; border-radius:6px; cursor:pointer;"
+                    @onclick="Close">
+                Cancelar
+            </button>
+            <button style="padding:8px 16px; background:#4CAF50; color:white; border:none; border-radius:6px; cursor:pointer;"
+                    @onclick="Save" disabled="@(_saving || _loading || _rows.Count == 0)">
+                @(_saving ? "Guardando…" : "Guardar")
+            </button>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool IsOpen { get; set; }
+    [Parameter] public ZigbeeDevice? Device { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Inject] private HttpClient Http { get; set; } = default!;
+
+    private sealed class Row
+    {
+        public required DevicePropertyDto Property { get; init; }
+        public string? CustomLabel { get; set; }
+        public bool IsVisible { get; set; }
+        public bool IsPrincipal { get; set; }
+    }
+
+    private List<Row> _rows = new();
+    private bool _loading;
+    private bool _saving;
+    private string _error = "";
+    private string? _loadedFor;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!IsOpen || Device?.ieee_address == null)
+        {
+            _loadedFor = null;
+            return;
+        }
+        if (_loadedFor == Device.ieee_address)
+            return;
+
+        _loadedFor = Device.ieee_address;
+        _loading = true;
+        _error = "";
+        try
+        {
+            var props = await Http.GetFromJsonAsync<List<DevicePropertyDto>>(
+                $"api/zigbee/devices/{Uri.EscapeDataString(Device.ieee_address)}/properties") ?? new();
+            _rows = props.Select(p => new Row
+            {
+                Property    = p,
+                CustomLabel = p.Settings?.CustomLabel,
+                IsVisible   = p.Settings?.IsVisible ?? true,
+                IsPrincipal = p.Settings?.IsPrincipal ?? false
+            }).ToList();
+        }
+        catch (Exception ex)
+        {
+            _rows = new();
+            _error = $"No se pudieron cargar las propiedades: {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void SetPrincipal(Row selected)
+    {
+        foreach (var r in _rows)
+            r.IsPrincipal = ReferenceEquals(r, selected);
+    }
+
+    private async Task Save()
+    {
+        _saving = true;
+        _error = "";
+        try
+        {
+            foreach (var row in _rows)
+            {
+                var request = new SavePropertySettingsRequest
+                {
+                    PropertyId  = row.Property.Id,
+                    CustomLabel = string.IsNullOrWhiteSpace(row.CustomLabel) ? null : row.CustomLabel.Trim(),
+                    IsVisible   = row.IsVisible,
+                    IsPrincipal = row.IsPrincipal
+                };
+                var response = await Http.PostAsJsonAsync("api/zigbee/properties/settings", request);
+                response.EnsureSuccessStatusCode();
+            }
+            await Close();
+        }
+        catch (Exception ex)
+        {
+            _error = $"No se pudo guardar la configuración: {ex.Message}";
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task Close()
+    {
+        _loadedFor = null;
+        await OnClose.InvokeAsync();
+    }
+}

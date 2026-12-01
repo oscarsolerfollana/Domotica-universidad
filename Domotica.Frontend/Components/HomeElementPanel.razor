@@ -1,4 +1,4 @@
-@using Domotica.Shared.Models
+﻿@using Domotica.Shared.Models
 
 @if (Element != null)
 {
@@ -61,22 +61,5 @@
         };
     }
 
-    private static string GetIcon(HomeElementType type) => type switch
-    {
-        HomeElementType.Puerta => "door_1.png",
-        HomeElementType.Ventana => "window_1.png",
-        HomeElementType.Persiana => "blind_0.png",
-        HomeElementType.Cortina => "curtain_0.png",
-        HomeElementType.Lampara => "lamp_1.png",
-        HomeElementType.Bombilla => "light_1.png",
-        HomeElementType.Toldo => "awning_0.png",
-        HomeElementType.Radiador => "heater.png",
-        HomeElementType.AireAcondicionado => "air_conditioner.png",
-        HomeElementType.Temperatura => "temperature.png",
-        HomeElementType.CamaraInterior => "inner_camera.png",
-        HomeElementType.CamaraExterior => "outter_camera.png",
-        HomeElementType.Television => "tv.png",
-        HomeElementType.Videoportero => "intercom.png",
-        HomeElementType.Garaje => "garage_0.png"
-    };
+    private static string GetIcon(HomeElementType type) => HomeElementIcons.For(type);
 }

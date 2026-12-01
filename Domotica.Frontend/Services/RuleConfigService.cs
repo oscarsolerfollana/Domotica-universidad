@@ -1,7 +1,7 @@
 using Domotica.Shared.Models;
 using System.Net.Http.Json;
 
-namespace BlazorApp1.Services
+namespace Domotica.Frontend.Services
 {
     /// <summary>
     /// Servicio para obtener la configuración del editor de reglas

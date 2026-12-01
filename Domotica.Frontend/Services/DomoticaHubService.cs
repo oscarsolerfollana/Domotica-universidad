@@ -13,6 +13,8 @@ namespace Domotica.Frontend.Services
         private readonly IOptions<AppConfig> _appConfig;
         private HubConnection? _hubConnection;
         private string hubUrl = string.Empty;
+        // Evita que dos llamadas simultáneas a ConnectAsync creen dos conexiones
+        private readonly SemaphoreSlim _connectLock = new(1, 1);
 
         public DomoticaHubService(NavigationManager navigationManager, ILogger<DomoticaHubService> logger, IOptions<AppConfig> appConfig)
         {
@@ -25,14 +27,18 @@ namespace Domotica.Frontend.Services
 
         public async Task ConnectAsync()
         {
-            if (_hubConnection?.State == HubConnectionState.Connected)
-            {
-                _logger.LogInformation("Ya existe una conexión activa");
-                return;
-            }
-
+            await _connectLock.WaitAsync();
             try
             {
+                if (_hubConnection is not null)
+                {
+                    // La conexión ya existe (conectada, conectando o reconectando).
+                    // Solo se vuelve a arrancar si se cerró del todo, sin registrar otra vez los handlers.
+                    if (_hubConnection.State == HubConnectionState.Disconnected)
+                        await _hubConnection.StartAsync();
+                    return;
+                }
+
                 hubUrl = _appConfig.Value.HubUrl;
 
                 // Si la URL es relativa, construir la URL completa
@@ -75,6 +81,10 @@ namespace Domotica.Frontend.Services
             {
                 _logger.LogError(ex, "Error conectando al servidor SignalR");
                 throw;
+            }
+            finally
+            {
+                _connectLock.Release();
             }
         }
 

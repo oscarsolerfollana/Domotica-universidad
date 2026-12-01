@@ -105,6 +105,14 @@
                             ✏️ Renombrar
                         </button>
 
+                        <button style="flex:1; padding:8px 12px; background:#607D8B; color:white; border:none; 
+                                      border-radius:6px; cursor:pointer; font-weight:500; font-size:13px; transition:background 0.2s;"
+                                @onclick="() => OpenSettingsModal(device)"
+                                onmouseover="this.style.background='#455A64'"
+                                onmouseout="this.style.background='#607D8B'">
+                            ⚙️ Propiedades
+                        </button>
+
                         <button style="flex:1; padding:8px 12px; background:#f44336; color:white; border:none; 
                                       border-radius:6px; cursor:pointer; font-weight:500; font-size:13px; transition:background 0.2s;"
                                 @onclick="() => RemoveDevice(device.ieee_address!)"
@@ -143,9 +151,6 @@
     private ZigbeeDevice? _settingsDevice;
     private bool _isSettingsModalOpen;
 
-    // Polling automático
-    private CancellationTokenSource? _pollingCancellation;
-    private Task? _pollingTask;
 
     protected override async Task OnInitializedAsync()
     {
@@ -157,11 +162,22 @@
         await HubService.ConnectAsync();
     }
 
-    private async void OnDevicesUpdated()
+    // Handler de evento: se lanza la recarga sin bloquear y se capturan los errores
+    // (un async void que lanza una excepción tumbaría el circuito de Blazor).
+    private void OnDevicesUpdated() => _ = RefreshAfterDevicesUpdatedAsync();
+
+    private async Task RefreshAfterDevicesUpdatedAsync()
     {
-        await LoadDevices();
-        await CheckPairingMode();
-        await InvokeAsync(StateHasChanged);
+        try
+        {
+            await LoadDevices();
+            await CheckPairingMode();
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"Error refrescando dispositivos: {ex.Message}");
+        }
     }
 
     private async Task CheckPairingMode()
@@ -265,12 +281,6 @@
         _pairingActive = resp.IsSuccessStatusCode;
         _status = resp.IsSuccessStatusCode ? "Emparejamiento activado." : "Error activando.";
         StateHasChanged();
-
-        // Iniciar polling automático cuando se activa el emparejamiento
-        // if (_pairingActive)
-        // {
-        //     StartAutoRefresh();
-        // }
     }
 
     private async Task StopPairing()
@@ -279,79 +289,14 @@
         _pairingActive = !resp.IsSuccessStatusCode;
         _status = resp.IsSuccessStatusCode ? "Emparejamiento cerrado." : "Error cerrando.";
         StateHasChanged();
-
-        // Detener polling cuando se cierra el emparejamiento
-        StopCheckPairingMode();
     }
 
-    /// <summary>
-    /// Inicia el refresh automático cada 2 segundos mientras hay emparejamiento activo
-    /// </summary>
-    private void StartAutoRefresh()
-    {
-        // Si ya hay un polling activo, no iniciar otro
-        if (_pollingTask != null && !_pollingTask.IsCompleted)
-            return;
-
-        _pollingCancellation?.Dispose();
-        _pollingCancellation = new CancellationTokenSource();
-
-        _pollingTask = CheckPairingMode(_pollingCancellation.Token);
-    }
-
-    /// <summary>
-    /// Detiene el refresh automático
-    /// </summary>
-    private void StopCheckPairingMode()
-    {
-        _pollingCancellation?.Cancel();
-    }
-
-    /// <summary>
-    /// Recarga los dispositivos periódicamente mientras hay emparejamiento activo
-    /// </summary>
-    private async Task CheckPairingMode(CancellationToken cancellationToken)
-    {
-        try
-        {
-            while (!cancellationToken.IsCancellationRequested)
-            {
-                // Esperar 2 segundos antes de cada refresh
-                await Task.Delay(2000, cancellationToken);
-
-                // Verificar si el emparejamiento sigue activo
-                await CheckPairingMode();
-
-                // Si el emparejamiento se cerró, salir del loop
-                if (!_pairingActive)
-                {
-                    break;
-                }
-
-                await InvokeAsync(StateHasChanged);
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // Cancelación normal
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"Error en auto-refresh: {ex.Message}");
-        }
-    }
 
     // Limpiar recursos cuando se destruye el componente
-    async ValueTask IAsyncDisposable.DisposeAsync()
+    ValueTask IAsyncDisposable.DisposeAsync()
     {
         HubService.DevicesUpdated -= OnDevicesUpdated;
-        StopCheckPairingMode();
-        _pollingCancellation?.Dispose();
-
-        if (_pollingTask != null)
-        {
-            await _pollingTask;
-        }
+        return ValueTask.CompletedTask;
     }
 
     [Inject] private IJSRuntime JSRuntime { get; set; } = default!;
