@@ -1,0 +1,16 @@
+# Configuración de ejemplo de MediaMTX.
+# Copiar a mediamtx.yml antes del primer arranque:
+#   cp mediamtx/mediamtx.example.yml mediamtx/mediamtx.yml
+# La API añade aquí una ruta por cada cámara registrada (con su URL RTSP),
+# por eso mediamtx.yml no se versiona.
+api: yes
+apiAddress: :9997
+
+rtsp: yes
+rtspAddress: :8554
+hls: yes
+hlsAddress: :8888
+webrtc: yes
+webrtcAddress: :8889
+
+paths: {}

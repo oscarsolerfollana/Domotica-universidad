@@ -60,3 +60,6 @@ mediamtx/recordings/
 TestResults/
 coverage*/
 StrykerOutput/
+
+# Configuración de MediaMTX con las URL de las cámaras (contiene credenciales)
+mediamtx/mediamtx.yml

@@ -9,8 +9,9 @@ services:
       - "8080:8080"
     volumes:
       - domotica-db:/app/data
-      - ./mediamtx:/app/config   # config compartida con mediamtx para persistencia de paths
+      - ./mediamtx:/app/config   # config compartida con MediaMTX (la API añade las rutas de las cámaras)
     depends_on:
+      - mosquitto
       - mediamtx
     restart: unless-stopped
 
@@ -20,22 +21,20 @@ services:
       context: .
       dockerfile: Domotica.Frontend/Dockerfile
     ports:
-      - "80:80"
+      - "80:80"                  # nginx sirve la app y reenvía /api y /sensorhub a la API
     depends_on:
       - domotica.api
     restart: unless-stopped
 
   mosquitto:
-    image: eclipse-mosquitto
+    image: eclipse-mosquitto:2
     container_name: mosquitto
-    restart: always
+    restart: unless-stopped
     ports:
       - "1883:1883"
-      - "9001:9001"
     volumes:
       - ./mosquitto/config:/mosquitto/config
-      - ./mosquitto/data:/mosquitto/data
-      - ./mosquitto/log:/mosquitto/log
+      - mosquitto-data:/mosquitto/data
 
   mediamtx:
     image: bluenviron/mediamtx:latest
@@ -45,10 +44,35 @@ services:
       - "8554:8554"     # RTSP
       - "8888:8888"     # HLS
       - "8889:8889"     # WebRTC
-      - "9997:9997"     # API REST (usada por Domotica.API internamente)
     volumes:
       - ./mediamtx:/config
     command: /config/mediamtx.yml
 
+  # Puente Zigbee2MQTT. Necesita el coordinador USB conectado al equipo (Linux),
+  # por eso va en un perfil aparte:  docker compose --profile zigbee up -d
+  # La ruta del adaptador se indica con la variable ZIGBEE_ADAPTER (por defecto /dev/ttyUSB0).
+  zigbee2mqtt:
+    image: koenkk/zigbee2mqtt:2
+    container_name: zigbee2mqtt
+    profiles: ["zigbee"]
+    restart: unless-stopped
+    depends_on:
+      - mosquitto
+    ports:
+      - "8081:8080"     # interfaz web de Zigbee2MQTT
+    devices:
+      - ${ZIGBEE_ADAPTER:-/dev/ttyUSB0}:/dev/zigbee
+    environment:
+      TZ: Europe/Madrid
+      ZIGBEE2MQTT_CONFIG_MQTT_SERVER: mqtt://mosquitto:1883
+      ZIGBEE2MQTT_CONFIG_MQTT_BASE_TOPIC: zigbee2mqtt
+      ZIGBEE2MQTT_CONFIG_SERIAL_PORT: /dev/zigbee
+      ZIGBEE2MQTT_CONFIG_FRONTEND_ENABLED: "true"
+      ZIGBEE2MQTT_CONFIG_HOMEASSISTANT_ENABLED: "false"
+    volumes:
+      - zigbee2mqtt-data:/app/data   # incluye la clave de red Zigbee: no se versiona
+
 volumes:
   domotica-db:
+  mosquitto-data:
+  zigbee2mqtt-data:
