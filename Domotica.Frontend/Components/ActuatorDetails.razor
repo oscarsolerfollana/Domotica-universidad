@@ -1,0 +1,73 @@
+﻿@using Domotica.Shared.Models
+
+<div class="block">
+    <div class="row">
+        <div class="k">Tipo</div>
+        <div class="v">@Actuator.ActuatorType</div>
+    </div>
+
+    @if (Actuator.ActuatorType == ActuatorType.Persiana)
+    {
+        <div class="row">
+            <div class="k">Estado</div>
+            <div class="v">@BlindStateLabel</div>
+        </div>
+
+        <div class="row">
+            <div class="k">Apertura</div>
+            <div class="v">@((Actuator.LevelPercent ?? 0))%</div>
+        </div>
+
+        <input class="range" type="range" min="0" max="100" value="@(Actuator.LevelPercent ?? 0)"
+               @oninput="OnRange" disabled="@(!Actuator.Online)" />
+        <div class="hint muted">0 = cerrada, 100 = abierta.</div>
+
+        <div class="actions">
+            <button class="btn" @onclick="OpenBlind" disabled="@(!Actuator.Online)">
+                ▲ Abrir
+            </button>
+            <button class="btn" @onclick="StopBlind" disabled="@(!Actuator.Online)">
+                ■ Stop
+            </button>
+            <button class="btn" @onclick="CloseBlind" disabled="@(!Actuator.Online)">
+                ▼ Cerrar
+            </button>
+        </div>
+    }
+    else
+    {
+        <div class="row">
+            <div class="k">Estado</div>
+            <div class="v">@((Actuator.PowerState) ? "Encendido" : "Apagado")</div>
+        </div>
+
+        <div class="actions">
+            <button class="btn" @onclick="() => OnToggle(Actuator.Id)" disabled="@(!Actuator.Online)">
+                Toggle
+            </button>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public ActuatorDevice Actuator { get; set; } = default!;
+    [Parameter] public Action<string> OnToggle { get; set; } = _ => { };
+    [Parameter] public Action<string, int> OnSetLevel { get; set; } = (_, __) => { };
+    [Parameter] public Action<string, string> OnBlindCommand { get; set; } = (_, __) => { };
+
+    private string BlindStateLabel => Actuator.PowerState switch
+    {
+        true => "Abierta",
+        false => "Cerrada"
+    };
+
+    private void OnRange(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out var v))
+            OnSetLevel(Actuator.Id, v);
+    }
+
+    private void OpenBlind()  => OnBlindCommand(Actuator.Id, "OPEN");
+    private void StopBlind()  => OnBlindCommand(Actuator.Id, "STOP");
+    private void CloseBlind() => OnBlindCommand(Actuator.Id, "CLOSE");
+}

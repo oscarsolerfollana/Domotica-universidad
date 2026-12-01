@@ -1,0 +1,29 @@
+# For more info on HTTP files go to https://aka.ms/vs/httpfile
+
+@baseUrl = http://localhost:9997/v3
+
+###
+# 🔍 Listar paths
+GET {{baseUrl}}/config/paths/list
+
+###
+# ➕ Crear / actualizar path
+PATCH {{baseUrl}}/config/paths/patch/camera1
+Content-Type: application/json
+
+{
+  "source": "rtsp://192.168.1.100:554/stream"
+}
+
+###
+# 🔄 Actualizar (igual que crear)
+PATCH {{baseUrl}}/config/paths/patch/camera1
+Content-Type: application/json
+
+{
+  "source": "rtsp://192.168.1.200:554/stream"
+}
+
+###
+# 🗑️ Eliminar path
+DELETE {{baseUrl}}/config/paths/delete/camera1

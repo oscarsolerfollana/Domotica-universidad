@@ -1,0 +1,233 @@
+@inject IJSRuntime JS
+
+
+        <div class="color-picker-panel">
+
+            <!-- Swatches predefinidos -->
+            <div class="color-picker-swatches">
+                @foreach (var swatch in _swatches)
+                {
+                    <button type="button"
+                            class="color-picker-swatch @(Value == swatch ? "selected" : "")"
+                            style="background:@swatch"
+                            title="@swatch"
+                            @onclick="() => PickSwatch(swatch)">
+                    </button>
+                }
+            </div>
+
+            <div class="color-picker-divider"></div>
+
+            <!-- Cuadrado gradiente HSV (tipo Paint) -->
+            @{
+                var dotLeft = (_sat * 100).ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
+                var dotTop  = ((1.0 - _val) * 100).ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
+            }
+            <div class="color-picker-sq"
+                 @ref="_sqRef"
+                 style="background: linear-gradient(to bottom, transparent, #000), linear-gradient(to right, #fff, hsl(@_hue,100%,50%));"
+                 @onpointerdown="OnSqDown"
+                 @onpointermove="OnSqMove"
+                 @onpointerup="OnSqUp"
+                 @onpointerleave="OnSqUp">
+                <div class="color-picker-sq-dot"
+                     style="left:calc(@(dotLeft)% - 6px); top:calc(@(dotTop)% - 6px);">
+                </div>
+            </div>
+
+            <!-- Slider de tono (arcoíris) -->
+            <input type="range" min="0" max="359" value="@_hue"
+                   class="color-picker-hue-slider"
+                   @oninput="OnHueInput" />
+
+            <div class="color-picker-divider"></div>
+
+            <!-- Sliders RGB -->
+            <div class="color-picker-sliders">
+                <div class="color-picker-slider-row">
+                    <span class="color-picker-slider-label" style="color:#e53935;">R</span>
+                    <input type="range" min="0" max="255" value="@_r"
+                           @oninput="(e) => OnSlider(e, 'r')" />
+                    <input type="number" min="0" max="255" value="@_r"
+                           @oninput="(e) => OnSlider(e, 'r')"
+                           class="color-picker-number" />
+                </div>
+                <div class="color-picker-slider-row">
+                    <span class="color-picker-slider-label" style="color:#43a047;">G</span>
+                    <input type="range" min="0" max="255" value="@_g"
+                           @oninput="(e) => OnSlider(e, 'g')" />
+                    <input type="number" min="0" max="255" value="@_g"
+                           @oninput="(e) => OnSlider(e, 'g')"
+                           class="color-picker-number" />
+                </div>
+                <div class="color-picker-slider-row">
+                    <span class="color-picker-slider-label" style="color:#1e88e5;">B</span>
+                    <input type="range" min="0" max="255" value="@_b"
+                           @oninput="(e) => OnSlider(e, 'b')" />
+                    <input type="number" min="0" max="255" value="@_b"
+                           @oninput="(e) => OnSlider(e, 'b')"
+                           class="color-picker-number" />
+                </div>
+            </div>
+
+            <!-- Preview -->
+            <div class="color-picker-preview-row">
+                <div class="color-picker-preview-block" style="background:@_previewColor"></div>
+                <span class="color-picker-preview-hex">@_previewColor</span>
+                <button type="button" class="btn btn-primary"
+                        style="padding:4px 12px; font-size:12px;"
+                        @onclick="Confirm">
+                    ✓ Usar
+                </button>
+            </div>
+
+        </div>
+
+@code {
+    [Parameter] public string Value { get; set; } = "";
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+    [Parameter] public bool AutoOpen { get; set; }
+
+    private bool _open;
+    private bool _autoOpenApplied;
+    private int _r = 255, _g = 255, _b = 255;
+    private string _previewColor = "#ffffff";
+
+    private int    _hue = 0;
+    private double _sat = 0.0;
+    private double _val = 1.0;
+    private bool   _sqDragging;
+
+    private ElementReference _sqRef;
+
+    // Ya no se usan constantes hardcodeadas — el tamaño real se lee desde JS
+
+    private static readonly string[] _swatches =
+    [
+        "#ffffff", "#000000", "#f44336", "#e91e63", "#9c27b0",
+        "#673ab7", "#3f51b5", "#2196f3", "#03a9f4", "#00bcd4",
+        "#009688", "#4caf50", "#8bc34a", "#cddc39", "#ffeb3b",
+        "#ffc107", "#ff9800", "#ff5722", "#795548", "#607d8b"
+    ];
+
+    protected override void OnParametersSet()
+    {
+        ParseHex(Value);
+        SyncHsvFromRgb();
+        _previewColor = BuildHex(_r, _g, _b);
+        if (AutoOpen && !_autoOpenApplied)
+        {
+            _open = true;
+            _autoOpenApplied = true;
+        }
+    }
+
+    private void Toggle() => _open = !_open;
+    private void Close() => _open = false;
+
+    private void PickSwatch(string hex)
+    {
+        ParseHex(hex);
+        SyncHsvFromRgb();
+        _previewColor = BuildHex(_r, _g, _b);
+    }
+
+    private void OnSlider(ChangeEventArgs e, char channel)
+    {
+        if (!int.TryParse(e.Value?.ToString(), out var v)) return;
+        v = Math.Clamp(v, 0, 255);
+        if      (channel == 'r') _r = v;
+        else if (channel == 'g') _g = v;
+        else                     _b = v;
+        SyncHsvFromRgb();
+        _previewColor = BuildHex(_r, _g, _b);
+    }
+
+    private void OnHueInput(ChangeEventArgs e)
+    {
+        if (!int.TryParse(e.Value?.ToString(), out var h)) return;
+        _hue = Math.Clamp(h, 0, 359);
+        SyncRgbFromHsv();
+        _previewColor = BuildHex(_r, _g, _b);
+    }
+
+    private void OnSqDown(PointerEventArgs e) { _sqDragging = true;  _ = UpdateSqColorAsync(e); }
+    private void OnSqMove(PointerEventArgs e) { if (_sqDragging) _ = UpdateSqColorAsync(e); }
+    private void OnSqUp  (PointerEventArgs e) { _sqDragging = false; }
+
+    private async Task UpdateSqColorAsync(PointerEventArgs e)
+    {
+        var r = await JS.InvokeAsync<SqRect>("colorPickerGetOffset", _sqRef, e.ClientX, e.ClientY);
+        _sat = Math.Clamp(r.X / r.W, 0, 1);
+        _val = Math.Clamp(1.0 - r.Y / r.H, 0, 1);
+        SyncRgbFromHsv();
+        _previewColor = BuildHex(_r, _g, _b);
+        StateHasChanged();
+    }
+
+    private record SqRect(double X, double Y, double W, double H);
+
+    private async Task OnTextInput(ChangeEventArgs e)
+    {
+        var raw = e.Value?.ToString() ?? "";
+        ParseHex(raw);
+        SyncHsvFromRgb();
+        _previewColor = BuildHex(_r, _g, _b);
+        await ValueChanged.InvokeAsync(raw);
+    }
+
+    private async Task Confirm()
+    {
+        var hex = BuildHex(_r, _g, _b);
+        _open = false;
+        await ValueChanged.InvokeAsync(hex);
+    }
+
+    private void ParseHex(string? hex)
+    {
+        if (string.IsNullOrWhiteSpace(hex)) return;
+        hex = hex.TrimStart('#');
+        if (hex.Length == 6 &&
+            int.TryParse(hex[..2], System.Globalization.NumberStyles.HexNumber, null, out var r) &&
+            int.TryParse(hex[2..4], System.Globalization.NumberStyles.HexNumber, null, out var g) &&
+            int.TryParse(hex[4..6], System.Globalization.NumberStyles.HexNumber, null, out var b))
+        { _r = r; _g = g; _b = b; }
+    }
+
+    private static string BuildHex(int r, int g, int b) =>
+        $"#{r:X2}{g:X2}{b:X2}".ToLowerInvariant();
+
+    private void SyncHsvFromRgb()
+    {
+        double r = _r / 255.0, g = _g / 255.0, b = _b / 255.0;
+        double max = Math.Max(r, Math.Max(g, b));
+        double min = Math.Min(r, Math.Min(g, b));
+        double delta = max - min;
+        _val = max;
+        _sat = max == 0 ? 0 : delta / max;
+        if (delta == 0) { _hue = 0; return; }
+        if      (max == r) _hue = (int)(60 * (((g - b) / delta) % 6));
+        else if (max == g) _hue = (int)(60 * (((b - r) / delta) + 2));
+        else               _hue = (int)(60 * (((r - g) / delta) + 4));
+        if (_hue < 0) _hue += 360;
+    }
+
+    private void SyncRgbFromHsv()
+    {
+        double h = _hue, s = _sat, v = _val;
+        double c = v * s;
+        double x = c * (1 - Math.Abs((h / 60.0) % 2 - 1));
+        double m = v - c;
+        double r, g, b;
+        if      (h < 60)  { r = c; g = x; b = 0; }
+        else if (h < 120) { r = x; g = c; b = 0; }
+        else if (h < 180) { r = 0; g = c; b = x; }
+        else if (h < 240) { r = 0; g = x; b = c; }
+        else if (h < 300) { r = x; g = 0; b = c; }
+        else              { r = c; g = 0; b = x; }
+        _r = (int)Math.Round((r + m) * 255);
+        _g = (int)Math.Round((g + m) * 255);
+        _b = (int)Math.Round((b + m) * 255);
+    }
+}
+

@@ -1,0 +1,165 @@
+@page "/admin/scenes"
+@using Domotica.Frontend.Components
+@using Domotica.Shared.Models
+@inject HttpClient Http
+
+<div class="shell">
+    <NavToggle />
+
+    <div class="page-header">
+        <div style="max-width:1200px; margin:0 auto;">
+            <h1>Panel de Administración</h1>
+        </div>
+        <div style="max-width:1200px; margin:0 auto;">
+            <div class="page-header-tabs">
+                <a href="/admin/devices"        class="page-header-tab">🔧 Dispositivos</a>
+                <a href="/admin/home-elements"  class="page-header-tab">🏠 Elementos</a>
+                <a href="/admin/cameras"        class="page-header-tab">📹 Cámaras</a>
+                <a href="/admin/scenes"         class="page-header-tab active">🎬 Escenas</a>
+                <a href="/admin/rules" class="page-header-tab">⚙️ Reglas</a>
+            </div>
+        </div>
+    </div>
+
+    <main style="max-width:1200px; margin:0 auto; padding:0 24px; display:grid; grid-template-columns:320px 1fr; gap:24px;">
+
+        <!-- LISTA DE ESCENAS -->
+        <section class="card">
+            <div class="card-title">Escenas</div>
+
+            @if (_scenes.Count == 0)
+            {
+                <div class="muted">No hay escenas creadas.</div>
+            }
+            else
+            {
+                @foreach (var scene in _scenes)
+                {
+                    <div class="device-row @(scene.Id == _editing?.Id ? "highlighted" : "")"
+                         @onclick="() => StartEdit(scene)">
+                        <span>🎬 @scene.Name</span>
+                        <button class="btn btn-danger btn-sm"
+                                @onclick:stopPropagation="true"
+                                @onclick="() => DeleteScene(scene.Id)">✕</button>
+                    </div>
+                }
+            }
+
+            <button class="btn btn-primary" style="margin-top:16px; width:100%;" @onclick="StartNew">
+                + Nueva escena
+            </button>
+        </section>
+
+        <!-- FORMULARIO -->
+        <section class="card">
+            @if (_editing == null && !_isNew)
+            {
+                <div class="empty">Selecciona o crea una escena para editarla.</div>
+            }
+            else
+            {
+                <div class="card-title">@(_isNew ? "Nueva escena" : "Editar escena")</div>
+
+                <div style="display:grid; gap:20px; max-width:480px;">
+                    <div>
+                        <label style="font-size:13px; font-weight:600; color:var(--gray-700); display:block; margin-bottom:6px;">Nombre</label>
+                        <input type="text"
+                               class="form-control"
+                               @bind="_form.Name"
+                               @bind:event="oninput"
+                               placeholder="Ej: Buenas noches, Modo película…" />
+                    </div>
+
+                    @if (!string.IsNullOrEmpty(_errorMsg))
+                    {
+                        <div class="alert alert-danger">@_errorMsg</div>
+                    }
+
+                    <div style="display:flex; gap:12px;">
+                        <button class="btn btn-primary" @onclick="Save" disabled="@_saving">
+                            @(_saving ? "Guardando…" : "💾 Guardar")
+                        </button>
+                        <button class="btn" @onclick="Cancel">Cancelar</button>
+                    </div>
+                </div>
+            }
+        </section>
+
+    </main>
+</div>
+
+@code {
+    private List<SceneDto> _scenes = new();
+    private SceneDto? _editing;
+    private bool _isNew;
+    private bool _saving;
+    private string _errorMsg = string.Empty;
+    private SaveSceneRequest _form = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadScenes();
+    }
+
+    private async Task LoadScenes()
+    {
+        _scenes = await Http.GetFromJsonAsync<List<SceneDto>>("api/scenes") ?? new();
+    }
+
+    private void StartNew()
+    {
+        _editing = null;
+        _isNew = true;
+        _form = new SaveSceneRequest();
+        _errorMsg = string.Empty;
+    }
+
+    private void StartEdit(SceneDto scene)
+    {
+        _editing = scene;
+        _isNew = false;
+        _form = new SaveSceneRequest { Name = scene.Name };
+        _errorMsg = string.Empty;
+    }
+
+    private void Cancel()
+    {
+        _editing = null;
+        _isNew = false;
+        _errorMsg = string.Empty;
+    }
+
+    private async Task Save()
+    {
+        _errorMsg = string.Empty;
+
+        if (string.IsNullOrWhiteSpace(_form.Name))
+        {
+            _errorMsg = "El nombre es obligatorio.";
+            return;
+        }
+
+        _saving = true;
+        try
+        {
+            if (_isNew)
+                await Http.PostAsJsonAsync("api/scenes", _form);
+            else if (_editing != null)
+                await Http.PutAsJsonAsync($"api/scenes/{_editing.Id}", _form);
+
+            await LoadScenes();
+            Cancel();
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task DeleteScene(Guid id)
+    {
+        await Http.DeleteAsync($"api/scenes/{id}");
+        await LoadScenes();
+        if (_editing?.Id == id) Cancel();
+    }
+}

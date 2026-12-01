@@ -1,0 +1,683 @@
+@using Domotica.Shared.Models
+@inject HttpClient Http
+
+@if (IsOpen && Element != null)
+{
+    <div style="position:fixed; inset:0; background:rgba(0,0,0,0.45); z-index:9998; backdrop-filter:blur(2px);"
+         @onclick="Close"></div>
+
+    <div style="position:fixed; top:50%; left:50%; transform:translate(-50%,-50%);
+                background:white; border-radius:16px; width:440px; max-height:80vh; overflow-y:auto;
+                box-shadow:0 20px 60px rgba(0,0,0,0.3); z-index:9999; animation:slideIn 0.25s ease-out;"
+         @onclick:stopPropagation="true">
+
+        <!-- Header -->
+        <div style="background:linear-gradient(135deg,#667eea 0%,#764ba2 100%); padding:20px 24px; color:white; display:flex; align-items:center; gap:12px;">
+            <img src="/images/elements/@(GetIcon(Element.ElementType)).png" width="32" height="32" alt="@Element.ElementType" />
+            <div>
+                <div style="font-size:18px; font-weight:600;">@Element.Name</div>
+                <div style="font-size:12px; opacity:0.8;">@Element.ElementType.ToString()</div>
+            </div>
+            <button @onclick="Close"
+                    style="margin-left:auto; background:transparent; border:none; color:white; font-size:20px; cursor:pointer; line-height:1;">✕</button>
+        </div>
+
+        <!-- Body -->
+        <div style="padding:20px 24px; display:grid; gap:10px;">
+
+            @if (Element.Bindings.Count == 0 && Element.Macros.Count == 0)
+            {
+                <div style="font-size:13px; color:#999;">Este elemento no tiene propiedades ni macros.</div>
+            }
+
+            @{ int _rowIndex = 0; }
+            @foreach (var b in Element.Bindings)
+            {
+                var _bg = (_rowIndex++ % 2 == 0) ? "#f5f5f5" : "#fff8e1";
+                <div style="display:flex; justify-content:space-between; align-items:center; padding:10px 14px;
+                            background:@_bg; border-radius:8px; font-size:13px; gap:12px;">
+                    <div>
+                        <div style="font-weight:500; color:#444;">@(string.IsNullOrEmpty(b.Label) ? b.PropertyName : b.Label)</div>
+                    </div>
+
+                    @if (b.IsWritable)
+                    {
+                        @if (b.Type == "binary")
+                        {
+                            <div style="display:flex; align-items:center; gap:6px;">
+                                <span @onclick="() => SetValueAsync(b, GetOffValue(b))"
+                                      style="font-size:12px; font-weight:600; cursor:pointer;
+                                             color:@(!IsOn(b) ? "#555" : "#bbb"); transition:color 0.2s;">OFF</span>
+                                <div @onclick="() => SetValueAsync(b, IsOn(b) ? GetOffValue(b) : GetOnValue(b))"
+                                     style="position:relative; width:40px; height:22px; border-radius:11px; cursor:pointer;
+                                            background:@(IsOn(b) ? "#4CAF50" : "#e0e0e0"); transition:background 0.2s;">
+                                    <div style="position:absolute; top:3px; left:@(IsOn(b) ? "21px" : "3px");
+                                                width:16px; height:16px; border-radius:50%; background:white;
+                                                box-shadow:0 1px 3px rgba(0,0,0,0.3); transition:left 0.2s;"></div>
+                                </div>
+                                <span @onclick="() => SetValueAsync(b, GetOnValue(b))"
+                                      style="font-size:12px; font-weight:600; cursor:pointer;
+                                             color:@(IsOn(b) ? "#4CAF50" : "#bbb"); transition:color 0.2s;">ON</span>
+                            </div>
+                        }
+                        else if (b.Type == "enum" && !string.IsNullOrEmpty(b.ValuesJson))
+                        {
+                            <select value="@b.CurrentValue"
+                                    style="padding:4px 6px; border:1px solid #ccc; border-radius:6px; font-size:12px; background:white;"
+                                    @onchange="e => SetValueAsync(b, e.Value?.ToString())">
+                                @foreach (var opt in GetEnumValues(b))
+                                {
+                                    <option value="@opt" selected="@(b.CurrentValue == opt)">@opt</option>
+                                }
+                            </select>
+                        }
+                        else if (b.Type == "numeric")
+                        {
+                            <div style="display:flex; align-items:center; gap:6px;">
+                                <span style="font-weight:600; color:#333; min-width:36px; text-align:right;">
+                                    @b.CurrentValue@(string.IsNullOrEmpty(b.Unit) ? "" : " " + b.Unit)
+                                </span>
+                                <input type="number"
+                                       value="@b.CurrentValue"
+                                       min="@b.MinValue" max="@b.MaxValue"
+                                       style="width:70px; padding:4px 6px; border:1px solid #ccc; border-radius:6px; font-size:12px;"
+                                       @onchange="e => SetValueAsync(b, e.Value?.ToString())" />
+                            </div>
+                        }
+                        else if (b.PropertyName.ToLower() == "color")
+                        {
+                            // Propiedad de color (CIE x,y)
+                            var colorData = ExtractCIE1931FromColor(b.CurrentValue);
+                            var parts = colorData.Split(',');
+                            var displayX = parts.Length > 0 ? parts[0] : "—";
+                            var displayY = parts.Length > 1 ? parts[1] : "—";
+                            var previewColor = XYToRgb(b.CurrentValue);
+
+                            <div style="display:flex; align-items:center; gap:6px;">
+                                <span style="font-weight:600; color:#333; min-width:60px; text-align:right;">x=@displayX y=@displayY</span>
+                                <div style="width:24px; height:24px; border-radius:4px; border:2px solid #ccc; background:@previewColor; cursor:pointer;"
+                                     @onclick="() => OpenColorPickerForBinding(b)"></div>
+                            </div>
+                        }
+                        else
+                        {
+                            <div style="display:flex; align-items:center; gap:6px;">
+                                <span style="font-weight:600; color:#333; min-width:36px; text-align:right;">@FormatValue(b)</span>
+                                <input type="text"
+                                       value="@b.CurrentValue"
+                                       style="width:90px; padding:4px 6px; border:1px solid #ccc; border-radius:6px; font-size:12px;"
+                                       @onchange="e => SetValueAsync(b, e.Value?.ToString())" />
+                            </div>
+                        }
+                    }
+                    else
+                    {
+                        <span style="font-weight:600; color:#333;">@FormatValue(b)</span>
+                    }
+                </div>
+            }
+
+            @foreach (var macro in Element.Macros)
+            {
+                var m = macro;
+                _rowIndex++;
+                <button @onclick="() => ExecuteMacroAsync(m)"
+                        style="width:100%; padding:10px 16px; border:none; border-radius:8px; cursor:pointer;
+                               font-weight:600; font-size:13px;
+                               background:linear-gradient(135deg,#f9a825,#f57f17); color:white;
+                               box-shadow:0 2px 6px rgba(249,168,37,0.35); transition:opacity 0.2s; text-align:center;">
+                    @macro.Name
+                </button>
+            }
+
+        </div>
+
+    </div>
+}
+
+@if (_colorPickerOpen && _colorPickerBinding != null)
+{
+    <div style="position:fixed; inset:0; z-index:10000;"
+         @onclick="CloseColorPicker"></div>
+
+    <div style="position:fixed; top:50%; left:50%; transform:translate(-50%,-50%);
+                background:white; border-radius:12px;
+                box-shadow:0 10px 40px rgba(0,0,0,0.3); z-index:10001;
+                width:433px; max-width:95vw; max-height:90vh;
+                display:flex; flex-direction:column; touch-action:none;"
+         @onclick:stopPropagation="true">
+
+        <!-- Draggable Header -->
+        <div style="padding:10px 16px; border-bottom:1px solid #eee;
+                    background:#f5f5f5; border-radius:12px 12px 0 0;
+                    cursor:grab; user-select:none; display:flex; justify-content:space-between; align-items:center;
+                    flex-shrink:0;"
+             class="color-picker-header">
+            <span style="font-weight:600; font-size:13px; color:#333;">Selector de Color CIE xy</span>
+            <button @onclick="CloseColorPicker"
+                    style="background:transparent; border:none; font-size:18px; cursor:pointer; padding:0; line-height:1;">✕</button>
+        </div>
+
+        <!-- Picker Content -->
+        <div style="padding:12px 16px; background:white; border-radius:0 0 12px 12px;
+                    overflow-y:auto; flex:1 1 auto;">
+            <div class="color-picker-panel-inline">
+                <MyColor X="@_pickerX"
+                         Y="@_pickerY"
+                         ValueChanged="@OnMyColorChanged" />
+            </div>
+        </div>
+    </div>
+}
+
+<style>
+    @@keyframes slideIn {
+        from { opacity:0; transform:translate(-50%,-48%); }
+        to   { opacity:1; transform:translate(-50%,-50%); }
+    }
+
+    /* El panel CIE1931 dentro del modal debe fluir normalmente, no flotar hacia arriba */
+    .color-picker-panel-inline .color-picker-panel {
+        position: static;
+        width: 100%;
+        box-shadow: none;
+        border: none;
+        padding: 0;
+        border-radius: 0;
+    }
+</style>
+
+@code {
+    [Parameter] public bool IsOpen { get; set; }
+    [Parameter] public HomeElementDto? Element { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private HomeElementBindingDto? _colorPickerBinding;
+    private bool _colorPickerOpen;
+
+    private async Task Close() => await OnClose.InvokeAsync();
+
+    private void OpenColorPickerForBinding(HomeElementBindingDto b)
+    {
+        _colorPickerBinding = b;
+
+        var cie = ExtractCIE1931(b.CurrentValue);
+
+        _pickerX = cie.X;
+        _pickerY = cie.Y;
+
+        _colorPickerOpen = true;
+    }
+
+    // private string ExtractCIE1931FromColor(string? currentValue)
+    // {
+    //     if (string.IsNullOrEmpty(currentValue)) return "0.3127,0.3291";
+    //     try
+    //     {
+    //         // Si ya es formato x,y de CIE1931, devolverlo
+    //         if (currentValue.Contains(",") && !currentValue.StartsWith("#"))
+    //             return currentValue;
+
+    //         // Si es JSON con x,y
+    //         var xMatch = System.Text.RegularExpressions.Regex.Match(currentValue, @"""x""\s*:\s*([\d.]+)");
+    //         var yMatch = System.Text.RegularExpressions.Regex.Match(currentValue, @"""y""\s*:\s*([\d.]+)");
+    //         if (xMatch.Success && yMatch.Success)
+    //             return $"{xMatch.Groups[1].Value},{yMatch.Groups[1].Value}";
+    //     }
+    //     catch { }
+    //     return "0.3127,0.3291"; // Blanco D65 por defecto
+    // }
+
+    private (double X, double Y) ExtractCIE1931(string? currentValue)
+    {
+        if (string.IsNullOrWhiteSpace(currentValue))
+            return (0.3127, 0.3290);
+
+        try
+        {
+            var xMatch = System.Text.RegularExpressions.Regex.Match(
+                currentValue,
+                @"""x""\s*:\s*([\d.]+)");
+
+            var yMatch = System.Text.RegularExpressions.Regex.Match(
+                currentValue,
+                @"""y""\s*:\s*([\d.]+)");
+
+            if (xMatch.Success && yMatch.Success)
+            {
+                if (double.TryParse(
+                        xMatch.Groups[1].Value,
+                        System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        out var x)
+                    &&
+                    double.TryParse(
+                        yMatch.Groups[1].Value,
+                        System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        out var y))
+                {
+                    return (x, y);
+                }
+            }
+
+            var parts = currentValue.Split(',');
+
+            if (parts.Length >= 2)
+            {
+                if (double.TryParse(
+                        parts[0],
+                        System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        out var x)
+                    &&
+                    double.TryParse(
+                        parts[1],
+                        System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        out var y))
+                {
+                    return (x, y);
+                }
+            }
+        }
+        catch
+        {
+        }
+
+        return (0.3127, 0.3290);
+    }
+
+    private void CloseColorPicker()
+    {
+        _colorPickerOpen = false;
+        _colorPickerBinding = null;
+    }
+
+    private async Task OnColorPickerChanged(string colorPayload)
+    {
+        if (_colorPickerBinding != null)
+        {
+            // colorPayload viene en formato: {"x":0.123,"y":0.123}
+            await SetValueAsync(_colorPickerBinding, colorPayload);
+            CloseColorPicker();
+        }
+    }
+
+    private string ExtractCIE1931FromColor(string? currentValue)
+    {
+        if (string.IsNullOrEmpty(currentValue)) return "0.3127,0.3291";
+
+        try
+        {
+            // Si ya es formato x,y simple, devolverlo
+            if (currentValue.Contains(",") && !currentValue.StartsWith("{"))
+                return currentValue;
+
+            // Intentar parsear como JSON
+            using (var doc = System.Text.Json.JsonDocument.Parse(currentValue))
+            {
+                var root = doc.RootElement;
+
+                // Buscar propiedades x e y
+                if (root.TryGetProperty("x", out var xElem) && root.TryGetProperty("y", out var yElem))
+                {
+                    double x = xElem.GetDouble();
+                    double y = yElem.GetDouble();
+                    return $"{x.ToString("F4", System.Globalization.CultureInfo.InvariantCulture)}," +
+                           $"{y.ToString("F4", System.Globalization.CultureInfo.InvariantCulture)}";
+                }
+            }
+        }
+        catch 
+        {
+            // Si falla el parseo JSON, intentar con regex
+            try
+            {
+                var xMatch = System.Text.RegularExpressions.Regex.Match(currentValue, @"""x""\s*:\s*([\d.]+)");
+                var yMatch = System.Text.RegularExpressions.Regex.Match(currentValue, @"""y""\s*:\s*([\d.]+)");
+                if (xMatch.Success && yMatch.Success)
+                    return $"{xMatch.Groups[1].Value},{yMatch.Groups[1].Value}";
+            }
+            catch { }
+        }
+
+        return "0.3127,0.3291"; // Blanco D65 por defecto
+    }
+
+    private async Task OnMyColorChanged((double X, double Y) cie)
+    {
+        if (_colorPickerBinding == null)
+            return;
+
+        var payload = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            x = cie.X,
+            y = cie.Y
+        });
+
+        await SetValueAsync(_colorPickerBinding, payload);
+
+        _colorPickerBinding.CurrentValue = payload;
+
+        // Cerrar el modal después de enviar
+        CloseColorPicker();
+    }
+
+    /// <summary>
+    /// Extrae x,y de la propiedad de color y convierte de CIE 1931 a RGB hexadecimal.
+    /// Soporta múltiples formatos:
+    /// - JSON: {"hue":317,"x":0.7006,"y":0.2993}
+    /// - Formato x,y: "0.6677870056125866,0.2993"
+    /// - Hex: #RRGGBB
+    /// </summary>
+    private static string ExtractAndConvertColorToRgb(string? currentValue)
+    {
+        if (string.IsNullOrEmpty(currentValue)) return "#ffffff";
+
+        try
+        {
+            // Intentar parsear como JSON usando regex
+            var xMatch = System.Text.RegularExpressions.Regex.Match(currentValue, @"""x""\s*:\s*([\d.]+)");
+            var yMatch = System.Text.RegularExpressions.Regex.Match(currentValue, @"""y""\s*:\s*([\d.]+)");
+
+            if (xMatch.Success && yMatch.Success)
+            {
+                string xStr = xMatch.Groups[1].Value;
+                string yStr = yMatch.Groups[1].Value;
+
+                if (double.TryParse(xStr, System.Globalization.NumberStyles.Float,
+                                   System.Globalization.CultureInfo.InvariantCulture, out var x) &&
+                    double.TryParse(yStr, System.Globalization.NumberStyles.Float,
+                                   System.Globalization.CultureInfo.InvariantCulture, out var y))
+                {
+                    // Validar que x,y están en rangos válidos para CIE 1931 (0-1)
+                    if (x >= 0 && x <= 1 && y >= 0 && y <= 1)
+                    {
+                        return CIE1931ToRgbHex(x, y);
+                    }
+                }
+            }
+
+            // Fallback: intentar parsear como cadena en formato "x,y"
+            var parts = currentValue.Split(',');
+            if (parts.Length >= 2)
+            {
+                string xStr = parts[0].Trim().Replace(',', '.');
+                string yStr = parts[1].Trim().Replace(',', '.');
+
+                if (double.TryParse(xStr, System.Globalization.NumberStyles.Float,
+                                   System.Globalization.CultureInfo.InvariantCulture, out var x) &&
+                    double.TryParse(yStr, System.Globalization.NumberStyles.Float,
+                                   System.Globalization.CultureInfo.InvariantCulture, out var y))
+                {
+                    if (x >= 0 && x <= 1 && y >= 0 && y <= 1)
+                    {
+                        return CIE1931ToRgbHex(x, y);
+                    }
+                }
+            }
+
+            // Si ya es un hex color, devolverlo tal cual
+            if (currentValue.StartsWith("#") || currentValue.Length == 6)
+                return currentValue.StartsWith("#") ? currentValue : "#" + currentValue;
+        }
+        catch { }
+
+        return "#ffffff";
+    }
+
+    /// <summary>
+    /// Convierte coordenadas CIE 1931 (x, y) a RGB hexadecimal.
+    /// Usa una aproximación basada en temperatura de color.
+    /// </summary>
+    private static string CIE1931ToRgbHex(double x, double y)
+    {
+        // Calcular hue basado en la posición en el espacio CIE
+        double hue = Math.Atan2(y - 0.3291, x - 0.3127) * 180.0 / Math.PI;
+        if (hue < 0) hue += 360;
+
+        // Saturación basada en distancia desde blanco (D65)
+        double saturation = Math.Sqrt(Math.Pow(x - 0.3127, 2) + Math.Pow(y - 0.3291, 2)) * 3.0;
+        saturation = Math.Clamp(saturation, 0.0, 1.0);
+
+        // Usar un brillo constante para visualización
+        double brightness = 1.0;
+
+        // Convertir HSV a RGB
+        double c = brightness * saturation;
+        double x_hs = c * (1 - Math.Abs((hue / 60.0) % 2 - 1));
+        double m = brightness - c;
+        double r, g, b;
+
+        if (hue < 60) { r = c; g = x_hs; b = 0; }
+        else if (hue < 120) { r = x_hs; g = c; b = 0; }
+        else if (hue < 180) { r = 0; g = c; b = x_hs; }
+        else if (hue < 240) { r = 0; g = x_hs; b = c; }
+        else if (hue < 300) { r = x_hs; g = 0; b = c; }
+        else { r = c; g = 0; b = x_hs; }
+
+        int ir = (int)Math.Round((r + m) * 255);
+        int ig = (int)Math.Round((g + m) * 255);
+        int ib = (int)Math.Round((b + m) * 255);
+
+        return $"#{ir:X2}{ig:X2}{ib:X2}".ToLowerInvariant();
+    }
+
+    private static List<string> GetEnumValues(HomeElementBindingDto b)
+    {
+        if (string.IsNullOrEmpty(b.ValuesJson)) return new();
+        try { return System.Text.Json.JsonSerializer.Deserialize<List<string>>(b.ValuesJson) ?? new(); }
+        catch { return new(); }
+    }
+
+    private static bool IsOn(HomeElementBindingDto b)
+    {
+        var v = b.CurrentValue?.ToLower() ?? "";
+        return v is "on" or "true" or "1" or "open";
+    }
+
+    private async Task ExecuteMacroAsync(HomeElementMacroDto macro)
+    {
+        try
+        {
+            await Http.PostAsJsonAsync("api/zigbee/set", new
+            {
+                FriendlyName = macro.DeviceFriendlyName,
+                Property     = macro.PropertyName,
+                Value        = (object)macro.Value
+            });
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"Error ejecutando macro '{macro.Name}': {ex.Message}");
+        }
+    }
+
+    private static string GetOnValue(HomeElementBindingDto b)
+    {
+        if (!string.IsNullOrEmpty(b.ValuesJson))
+        {
+            var vals = GetEnumValues(b);
+            // Buscar el valor que semánticamente significa "on/true/open"
+            return vals.FirstOrDefault(v => v.Equals("ON", StringComparison.OrdinalIgnoreCase)
+                                        || v.Equals("true", StringComparison.OrdinalIgnoreCase)
+                                        || v.Equals("open", StringComparison.OrdinalIgnoreCase))
+                   ?? vals.LastOrDefault() ?? "ON";
+        }
+        return b.PropertyName.ToLower() == "state" ? "ON" : "true";
+    }
+
+    private static string GetOffValue(HomeElementBindingDto b)
+    {
+        if (!string.IsNullOrEmpty(b.ValuesJson))
+        {
+            var vals = GetEnumValues(b);
+            return vals.FirstOrDefault(v => v.Equals("OFF", StringComparison.OrdinalIgnoreCase)
+                                        || v.Equals("false", StringComparison.OrdinalIgnoreCase)
+                                        || v.Equals("closed", StringComparison.OrdinalIgnoreCase))
+                   ?? vals.FirstOrDefault() ?? "OFF";
+        }
+        return b.PropertyName.ToLower() == "state" ? "OFF" : "false";
+    }
+
+    private async Task SetValueAsync(HomeElementBindingDto b, string? raw)
+    {
+        if (raw == null) return;
+        await SendSetAsync(b, raw);
+        b.CurrentValue = raw;
+    }
+
+    private async Task SendSetAsync(HomeElementBindingDto b, string value)
+    {
+        try
+        {
+            object sendValue = value;
+
+            // Si value es JSON (comienza con { o [), deserializarlo para que PostAsJsonAsync
+            // no lo escape de nuevo y el backend reciba un objeto, no un string
+            if (!string.IsNullOrEmpty(value) && (value.StartsWith("{") || value.StartsWith("[")))
+            {
+                try
+                {
+                    sendValue = System.Text.Json.JsonSerializer.Deserialize<object>(value) ?? value;
+                }
+                catch
+                {
+                    // Si falla, enviar como string
+                    sendValue = value;
+                }
+            }
+
+            await Http.PostAsJsonAsync("api/zigbee/set", new
+            {
+                FriendlyName = b.DeviceFriendlyName,
+                Property     = b.PropertyName,
+                Value        = sendValue
+            });
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"Error enviando comando: {ex.Message}");
+        }
+    }
+
+    private static string FormatValue(HomeElementBindingDto b)
+    {
+        if (b.CurrentValue == null) return "—";
+        return b.PropertyName.ToLower() switch
+        {
+            "contact"     => b.CurrentValue is "True" or "true" ? "Cerrado" : "Abierto",
+            "state"       => b.CurrentValue == "ON" ? "Encendido" : b.CurrentValue == "OFF" ? "Apagado" : b.CurrentValue,
+            "occupancy"   => b.CurrentValue is "True" or "true" ? "Detectado" : "Sin movimiento",
+            "position"    => b.CurrentValue + "%",
+            "temperature" => b.CurrentValue + "°C",
+            "humidity"    => b.CurrentValue + "%",
+            _             => b.CurrentValue
+        };
+    }
+
+    private static string GetIcon(HomeElementType type) => type switch
+    {
+        HomeElementType.Puerta            => "door_1.png",
+        HomeElementType.Ventana           => "window_1",
+        HomeElementType.Persiana          => "blind_0",
+        HomeElementType.Cortina           => "curtain_0",
+        HomeElementType.Lampara           => "lamp_1",
+        HomeElementType.Bombilla          => "light_1",
+        HomeElementType.Toldo             => "awning_0",
+        HomeElementType.Radiador          => "heater",
+        HomeElementType.AireAcondicionado => "air_conditioner",
+        HomeElementType.Temperatura       => "temperature",
+        HomeElementType.CamaraInterior    => "inner_camera",
+        HomeElementType.CamaraExterior    => "outter_camera",
+        HomeElementType.Television        => "tv",
+        HomeElementType.Videoportero      => "intercom",
+        HomeElementType.Garaje            => "garage_0",
+        _                                 => "door_0"
+    };
+
+    private double _pickerX = 0.3127;
+    private double _pickerY = 0.3290;
+
+    /// <summary>
+    /// Convierte coordenadas CIE 1931 (x, y) a color RGB hexadecimal.
+    /// Soporta tanto formato "x,y" como JSON {"x":...,"y":...}
+    /// </summary>
+    private string XYToRgb(string? xyValue)
+    {
+        if (string.IsNullOrEmpty(xyValue))
+            return "#ffffff";
+
+        double x = 0.3127, y = 0.3291; // Valores por defecto (blanco D65)
+
+        try
+        {
+            // Intentar parsear como JSON primero
+            if (xyValue.StartsWith("{"))
+            {
+                using (var doc = System.Text.Json.JsonDocument.Parse(xyValue))
+                {
+                    var root = doc.RootElement;
+                    if (root.TryGetProperty("x", out var xElem) && root.TryGetProperty("y", out var yElem))
+                    {
+                        x = xElem.GetDouble();
+                        y = yElem.GetDouble();
+                    }
+                    else
+                    {
+                        return "#ffffff"; // No encontró x,y
+                    }
+                }
+            }
+            else
+            {
+                // Parsear como "x,y"
+                var parts = xyValue.Split(',');
+                if (parts.Length < 2)
+                    return "#ffffff";
+
+                if (!double.TryParse(parts[0].Trim().Replace(',', '.'), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out x) ||
+                    !double.TryParse(parts[1].Trim().Replace(',', '.'), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out y))
+                    return "#ffffff";
+            }
+        }
+        catch
+        {
+            return "#ffffff";
+        }
+
+        return XYToRgbInternal(x, y);
+    }
+
+    private static string XYToRgbInternal(double x, double y)
+    {
+        if (y <= 0.0001)
+            return "#000000";
+
+        const double Yi = 1.0;
+        double Xi = (Yi / y) * x;
+        double Zi = (Yi / y) * (1.0 - x - y);
+
+        // XYZ → sRGB lineal (D65) — IEC 61966-2-1
+        double r =  3.2404542 * Xi - 1.5371385 * Yi - 0.4985314 * Zi;
+        double g = -0.9692660 * Xi + 1.8760108 * Yi + 0.0415560 * Zi;
+        double b =  0.0556434 * Xi - 0.2040259 * Yi + 1.0572252 * Zi;
+
+        // Normalizar canales fuera del gamut sRGB (preserva la cromaticidad)
+        double maxC = Math.Max(r, Math.Max(g, b));
+        if (maxC > 1.0) { r /= maxC; g /= maxC; b /= maxC; }
+
+        r = GammaCorrection(Math.Max(0.0, r));
+        g = GammaCorrection(Math.Max(0.0, g));
+        b = GammaCorrection(Math.Max(0.0, b));
+
+        return $"#{ClampToByte(r * 255):X2}{ClampToByte(g * 255):X2}{ClampToByte(b * 255):X2}";
+    }
+
+    private static double GammaCorrection(double c)
+        => c <= 0.0031308 ? 12.92 * c : 1.055 * Math.Pow(c, 1.0 / 2.4) - 0.055;
+
+    private static int ClampToByte(double v)
+        => (int)Math.Clamp(Math.Round(v), 0, 255);
+}

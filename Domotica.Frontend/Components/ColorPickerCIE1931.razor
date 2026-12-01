@@ -1,0 +1,520 @@
+@inject IJSRuntime JS
+@using System.Globalization
+@using Microsoft.AspNetCore.Components.Web
+
+@{
+    var dotLeft = (_x / 0.8 * 100.0)
+        .ToString("F2", CultureInfo.InvariantCulture);
+
+    var dotTop = ((1.0 - _y / 0.9) * 100.0)
+        .ToString("F2", CultureInfo.InvariantCulture);
+}
+
+<div class="color-picker-panel">
+
+    <!-- Presets -->
+    <div class="color-picker-swatches">
+        @foreach (var preset in _presets)
+        {
+            <button type="button"
+                    class="color-picker-swatch @(IsEqualXY(_x, _y, preset.X, preset.Y) ? "selected" : "")"
+                    style="background:@preset.HexColor"
+                    title="@preset.Name"
+                    @onclick="() => PickPreset(preset)">
+            </button>
+        }
+    </div>
+
+    <div class="color-picker-divider"></div>
+
+    <!-- CIE Diagram -->
+    <div style="display:flex; flex-direction:column; gap:8px;">
+
+        <label style="font-size:11px; color:#666; font-weight:600;">
+            Diagrama de Cromaticidad CIE 1931
+        </label>
+
+        <div style="position:relative; width:100%; cursor:crosshair;"
+             @ref="_diagramRef"
+             @onpointerdown="OnDiagramDown"
+             @onpointermove="OnDiagramMove"
+             @onpointerup="OnDiagramUp"
+             @onpointerleave="OnDiagramUp">
+
+            <canvas id="cie-canvas"
+                    width="280"
+                    height="252"
+                    style="width:100%;
+                height:auto;
+                display:block;
+                border:1px solid #ddd;
+                border-radius:6px;">
+            </canvas>
+
+            <div style="
+                position:absolute;
+                left:calc(@(dotLeft)% - 7px);
+                top:calc(@(dotTop)% - 7px);
+                width:14px;
+                height:14px;
+                border:2px solid white;
+                border-radius:50%;
+                pointer-events:none;
+                box-shadow:0 0 4px rgba(0,0,0,0.8);
+                background:@_previewColor;">
+            </div>
+
+        </div>
+
+    </div>
+
+    <div class="color-picker-divider"></div>
+
+    <!-- X/Y Controls -->
+    <div class="color-picker-sliders">
+
+        <div class="color-picker-slider-row">
+
+            <span class="color-picker-slider-label"
+                  style="color:#0066cc; min-width:20px;">
+                X
+            </span>
+
+            <input type="range"
+                   min="0.001"
+                   max="0.8"
+                   step="0.001"
+                   value="@_x.ToString("G4", CultureInfo.InvariantCulture)"
+                   @oninput="(e) => OnXYSlider(e, 'x')" />
+
+            <input type="number"
+                   min="0.001"
+                   max="0.8"
+                   step="0.001"
+                   value="@_x.ToString("G4", CultureInfo.InvariantCulture)"
+                   @oninput="(e) => OnXYSlider(e, 'x')"
+                   class="color-picker-number" />
+
+        </div>
+
+        <div class="color-picker-slider-row">
+
+            <span class="color-picker-slider-label"
+                  style="color:#00aa00; min-width:20px;">
+                Y
+            </span>
+
+            <input type="range"
+                   min="0.001"
+                   max="0.9"
+                   step="0.001"
+                   value="@_y.ToString("G4", CultureInfo.InvariantCulture)"
+                   @oninput="(e) => OnXYSlider(e, 'y')" />
+
+            <input type="number"
+                   min="0.001"
+                   max="0.9"
+                   step="0.001"
+                   value="@_y.ToString("G4", CultureInfo.InvariantCulture)"
+                   @oninput="(e) => OnXYSlider(e, 'y')"
+                   class="color-picker-number" />
+
+        </div>
+
+    </div>
+
+    <div class="color-picker-divider"></div>
+
+    <!-- Brightness -->
+    <div style="margin-top:8px;">
+
+        <label style="font-size:12px; color:#666; font-weight:600;">
+            Brillo
+        </label>
+
+        <div class="color-picker-slider-row">
+
+            <input type="range"
+                   min="1"
+                   max="254"
+                   value="@_brightness"
+                   class="color-picker-hue-slider"
+                   @oninput="OnBrightnessInput" />
+
+        </div>
+
+    </div>
+
+    <div class="color-picker-divider"></div>
+
+    <!-- Preview -->
+    <div class="color-picker-preview-row">
+
+        <div class="color-picker-preview-block"
+             style="background:@_previewColor">
+        </div>
+
+        <span class="color-picker-preview-hex">
+            @FormatXY(_x, _y)
+        </span>
+
+        <button type="button"
+                class="btn btn-primary"
+                style="padding:4px 12px; font-size:12px;"
+                @onclick="Confirm">
+
+            ✓ Usar
+
+        </button>
+
+    </div>
+
+</div>
+
+@code {
+
+    [Parameter]
+    public string Value { get; set; } = "";
+
+    [Parameter]
+    public EventCallback<string> ValueChanged { get; set; }
+
+    private double _x = 0.3127;
+    private double _y = 0.3291;
+
+    private int _brightness = 254;
+
+    private string _previewColor = "#ffffff";
+
+    private bool _diagramDragging;
+
+    private string _lastParsedValue = "";
+
+    private bool _canvasPainted;
+
+    private ElementReference _diagramRef;
+
+    private readonly ColorPreset[] _presets =
+    [
+        new("Blanco Cálido", 0.4432, 0.4054, "#ffd700"),
+        new("Blanco Neutro", 0.3810, 0.3743, "#ffffff"),
+        new("Blanco Frío", 0.3127, 0.3291, "#e6f2ff"),
+        new("Rojo", 0.6915, 0.3083, "#ff0000"),
+        new("Verde", 0.2151, 0.7106, "#00ff00"),
+        new("Azul", 0.1384, 0.0800, "#0000ff"),
+        new("Amarillo", 0.5210, 0.4770, "#ffff00"),
+        new("Cian", 0.2272, 0.3290, "#00ffff"),
+        new("Magenta", 0.3747, 0.1620, "#ff00ff"),
+    ];
+
+    private record ColorPreset(
+        string Name,
+        double X,
+        double Y,
+        string HexColor);
+
+    protected override void OnParametersSet()
+    {
+        if (Value != _lastParsedValue)
+        {
+            _lastParsedValue = Value;
+
+            if (!string.IsNullOrWhiteSpace(Value))
+                ParseXY(Value);
+        }
+
+        _previewColor = XYToBrightHex(_x, _y, _brightness);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_canvasPainted)
+        {
+            _canvasPainted = true;
+
+            await JS.InvokeVoidAsync(
+                "ciePaintDiagram",
+                "cie-canvas");
+        }
+    }
+
+    private void PickPreset(ColorPreset preset)
+    {
+        _x = preset.X;
+        _y = preset.Y;
+
+        NormalizeXY();
+
+        _previewColor = XYToBrightHex(
+            _x,
+            _y,
+            _brightness);
+    }
+
+    private void NormalizeXY()
+    {
+        _x = Math.Clamp(_x, 0.001, 0.999);
+        _y = Math.Clamp(_y, 0.001, 0.999);
+
+        // Evitar x+y >= 1
+        // Algunas bombillas Zigbee se apagan
+        const double maxSum = 0.98;
+
+        var sum = _x + _y;
+
+        if (sum >= maxSum)
+        {
+            var scale = maxSum / sum;
+
+            _x *= scale;
+            _y *= scale;
+        }
+    }
+
+    private void OnXYSlider(ChangeEventArgs e, char channel)
+    {
+        var raw = e.Value?.ToString()?.Replace(',', '.')
+                  ?? "";
+
+        if (!double.TryParse(
+                raw,
+                NumberStyles.Any,
+                CultureInfo.InvariantCulture,
+                out var v))
+            return;
+
+        v = Math.Clamp(v, 0.001, 0.999);
+
+        if (channel == 'x')
+            _x = v;
+        else if (channel == 'y')
+            _y = v;
+
+        NormalizeXY();
+
+        _previewColor = XYToBrightHex(
+            _x,
+            _y,
+            _brightness);
+
+        StateHasChanged();
+    }
+
+    private void OnBrightnessInput(ChangeEventArgs e)
+    {
+        if (!int.TryParse(e.Value?.ToString(), out var b))
+            return;
+
+        _brightness = Math.Clamp(b, 1, 254);
+
+        _previewColor = XYToBrightHex(
+            _x,
+            _y,
+            _brightness);
+    }
+
+    private void OnDiagramDown(PointerEventArgs e)
+    {
+        _diagramDragging = true;
+        _ = UpdateDiagramColorAsync(e);
+    }
+
+    private void OnDiagramMove(PointerEventArgs e)
+    {
+        if (_diagramDragging)
+            _ = UpdateDiagramColorAsync(e);
+    }
+
+    private void OnDiagramUp(PointerEventArgs e)
+    {
+        _diagramDragging = false;
+    }
+
+    private async Task UpdateDiagramColorAsync(PointerEventArgs e)
+    {
+        var r = await JS.InvokeAsync<DRect>(
+            "cieDiagramGetOffset",
+            _diagramRef,
+            e.ClientX,
+            e.ClientY);
+
+        _x = Math.Clamp(
+            r.X / r.W * 0.8,
+            0.001,
+            0.8);
+
+        _y = Math.Clamp(
+            (1.0 - r.Y / r.H) * 0.9,
+            0.001,
+            0.9);
+
+        NormalizeXY();
+
+        _previewColor = XYToBrightHex(
+            _x,
+            _y,
+            _brightness);
+
+        StateHasChanged();
+    }
+
+    private async Task Confirm()
+    {
+        NormalizeXY();
+
+        var colorJson =
+            System.Text.Json.JsonSerializer.Serialize(
+                new
+                {
+                    x = _x,
+                    y = _y
+                });
+
+        await ValueChanged.InvokeAsync(colorJson);
+    }
+
+    private void ParseXY(string? input)
+    {
+        if (string.IsNullOrWhiteSpace(input))
+            return;
+
+        try
+        {
+            // JSON
+            var xMatch =
+                System.Text.RegularExpressions.Regex.Match(
+                    input,
+                    @"""x""\s*:\s*([\d.]+)");
+
+            var yMatch =
+                System.Text.RegularExpressions.Regex.Match(
+                    input,
+                    @"""y""\s*:\s*([\d.]+)");
+
+            if (xMatch.Success && yMatch.Success)
+            {
+                if (double.TryParse(
+                        xMatch.Groups[1].Value,
+                        NumberStyles.Float,
+                        CultureInfo.InvariantCulture,
+                        out var x)
+                    &&
+                    double.TryParse(
+                        yMatch.Groups[1].Value,
+                        NumberStyles.Float,
+                        CultureInfo.InvariantCulture,
+                        out var y))
+                {
+                    _x = x;
+                    _y = y;
+
+                    NormalizeXY();
+
+                    return;
+                }
+            }
+
+            // "x,y"
+            var parts = input.Split(',');
+
+            if (parts.Length >= 2 &&
+                double.TryParse(
+                    parts[0].Trim(),
+                    CultureInfo.InvariantCulture,
+                    out var x2) &&
+                double.TryParse(
+                    parts[1].Trim(),
+                    CultureInfo.InvariantCulture,
+                    out var y2))
+            {
+                _x = x2;
+                _y = y2;
+
+                NormalizeXY();
+            }
+        }
+        catch
+        {
+        }
+    }
+
+    private record DRect(
+        double X,
+        double Y,
+        double W,
+        double H);
+
+    private static string FormatXY(double x, double y)
+        => $"{x:F4},{y:F4}";
+
+    private bool IsEqualXY(
+        double x1,
+        double y1,
+        double x2,
+        double y2)
+    {
+        return Math.Abs(x1 - x2) < 0.001
+            && Math.Abs(y1 - y2) < 0.001;
+    }
+
+    private static string XYToBrightHex(
+        double x,
+        double y,
+        int brightness)
+    {
+        double Y = brightness / 254.0;
+
+        double X_cie =
+            (y > 0.0001)
+            ? (Y / y * x)
+            : 0;
+
+        double Z_cie =
+            (y > 0.0001)
+            ? (Y / y * (1.0 - x - y))
+            : 0;
+
+        double rLin =
+              3.2404542 * X_cie
+            - 1.5371385 * Y
+            - 0.4985314 * Z_cie;
+
+        double gLin =
+             -0.9692660 * X_cie
+            + 1.8760108 * Y
+            + 0.0415560 * Z_cie;
+
+        double bLin =
+              0.0556434 * X_cie
+            - 0.2040259 * Y
+            + 1.0572252 * Z_cie;
+
+        double maxC =
+            Math.Max(rLin,
+            Math.Max(gLin, bLin));
+
+        if (maxC > 1.0)
+        {
+            rLin /= maxC;
+            gLin /= maxC;
+            bLin /= maxC;
+        }
+
+        rLin = Math.Clamp(rLin, 0.0, 1.0);
+        gLin = Math.Clamp(gLin, 0.0, 1.0);
+        bLin = Math.Clamp(bLin, 0.0, 1.0);
+
+        static double Gamma(double c)
+            => c <= 0.0031308
+                ? 12.92 * c
+                : 1.055 * Math.Pow(c, 1.0 / 2.4) - 0.055;
+
+        int ir = (int)Math.Round(Gamma(rLin) * 255);
+        int ig = (int)Math.Round(Gamma(gLin) * 255);
+        int ib = (int)Math.Round(Gamma(bLin) * 255);
+
+        return $"#{ir:X2}{ig:X2}{ib:X2}"
+            .ToLowerInvariant();
+    }
+
+}

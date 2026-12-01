@@ -1,0 +1,47 @@
+﻿@using Domotica.Shared.Models
+
+@if (Device is null)
+{
+    <div class="empty">
+        Selecciona un dispositivo para ver sus detalles.
+    </div>
+}
+else
+{
+    <div class="details">
+        <div class="h">
+            <div class="name">@Device.Name</div>
+            <div class="status @(Device.Online ? "ok" : "bad")">
+                @(Device.Online ? "Online" : "Offline")
+            </div>
+        </div>
+
+        <div class="meta muted">
+            ID: @Device.Id • Última señal: @Device.LastSeenUtc.ToLocalTime().ToString("HH:mm:ss")
+        </div>
+
+        <hr />
+
+        @switch (Device)
+        {
+            case SensorDevice s:
+                <SensorDetails Sensor="s" OnTriggerAlerta="OnTriggerAlerta" />
+                break;
+            case ActuatorDevice a:
+                <ActuatorDetails Actuator="a" OnToggle="OnToggleActuator" OnSetLevel="OnSetLevel" OnBlindCommand="OnBlindCommand" />
+                break;
+            case CameraDevice c:
+                <CameraDetails Camera="c" />
+                break;
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public DeviceBase? Device { get; set; }
+
+    [Parameter] public Action<string> OnToggleActuator { get; set; } = _ => { };
+    [Parameter] public Action<string, int> OnSetLevel { get; set; } = (_, __) => { };
+    [Parameter] public Action<string, string> OnBlindCommand { get; set; } = (_, __) => { };
+    [Parameter] public Action<string> OnTriggerAlerta { get; set; } = _ => { };
+}

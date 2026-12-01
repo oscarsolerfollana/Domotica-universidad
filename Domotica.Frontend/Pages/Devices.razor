@@ -1,0 +1,358 @@
+﻿@page "/admin/devices"
+@using Domotica.Frontend.Components
+@using Domotica.Frontend.Services
+@using System.Net.Http.Json
+@using Domotica.Shared
+@inject HttpClient Http
+@inject DomoticaHubService HubService
+@implements IAsyncDisposable
+
+<div class="shell">
+
+<NavToggle />
+
+<div class="page-header">
+    <div style="max-width:1200px; margin:0 auto;">
+        <h1>Panel de Administración</h1>
+    </div>
+    <div style="max-width:1200px; margin:0 auto;">
+        <div class="page-header-tabs">
+            <a href="/admin/devices"       class="page-header-tab active">🔧 Dispositivos</a>
+            <a href="/admin/home-elements" class="page-header-tab">🏠 Elementos</a>
+            <a href="/admin/cameras"       class="page-header-tab">📹 Cámaras</a>
+            <a href="/admin/scenes"        class="page-header-tab">🎬 Escenas</a>
+            <a href="/admin/rules"         class="page-header-tab">⚙️ Reglas</a>
+        </div>
+    </div>
+</div>
+
+<div class="panel" style="max-width:1200px;">
+
+    <div style="display:flex; gap:12px; margin-bottom:24px; flex-wrap:wrap;">
+        <button class="btn btn-primary" @onclick="StartPairing" disabled="@_pairingActive" style="flex:1; min-width:200px; padding:12px 16px;">
+            🔗 Activar emparejamiento (1 min)
+        </button>
+
+        <button class="btn btn-secondary" @onclick="StopPairing" disabled="@(!_pairingActive)" style="flex:1; min-width:200px; padding:12px 16px;">
+            ⛔ Cerrar emparejamiento
+        </button>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(_status))
+    {
+        <div style="padding:12px 16px; background:@(_status.Contains("Error") ? "#ffebee" : "#e8f5e9"); 
+                    color:@(_status.Contains("Error") ? "#c62828" : "#2e7d32");
+                    border-radius:8px; margin-bottom:20px; font-weight:500;">
+            @_status
+        </div>
+    }
+
+    <h2 style="margin:0 0 20px 0; color:#333; font-size:20px;">Dispositivos emparejados (@(_devices?.Count ?? 0))</h2>
+
+    @if (_devices == null)
+    {
+        <p style="color:#999; text-align:center; padding:40px;">Cargando dispositivos...</p>
+    }
+    else if (!_devices.Any())
+    {
+        <p style="color:#999; text-align:center; padding:40px;">No hay dispositivos emparejados.</p>
+    }
+    else
+    {
+        <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(320px, 1fr)); gap:16px;">
+            @foreach (var device in _devices)
+            {
+                <div style="background:white; border:1px solid #e0e0e0; border-radius:12px; padding:20px; 
+                            box-shadow:0 2px 8px rgba(0,0,0,0.08); transition:all 0.3s ease;">
+
+                    <div style="display:flex; justify-content:space-between; align-items:start; margin-bottom:16px;">
+                        <div style="flex:1;">
+                            <h3 style="margin:0 0 8px 0; color:#333; font-size:18px; word-break:break-word;">
+                                @device.friendly_name
+                            </h3>
+                            <span style="display:inline-block; padding:4px 8px; background:#f0f0f0; color:#666; 
+                                        border-radius:4px; font-size:12px; font-weight:500;">
+                                @device.type
+                            </span>
+                        </div>
+                    </div>
+
+                    <div style="background:#f8f9fa; padding:12px; border-radius:8px; margin-bottom:16px; font-size:13px;">
+                        <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:8px;">
+                            <div>
+                                <span style="color:#999; font-weight:600;">Marca</span>
+                                <div style="color:#333; margin-top:2px;">@(device.definition?.vendor ?? "—")</div>
+                            </div>
+                            <div>
+                                <span style="color:#999; font-weight:600;">Modelo</span>
+                                <div style="color:#333; margin-top:2px;">@(device.definition?.model ?? "—")</div>
+                            </div>
+                        </div>
+                        <div>
+                            <span style="color:#999; font-weight:600;">IEEE Address</span>
+                            <div style="color:#666; margin-top:2px; font-family:monospace; font-size:11px; word-break:break-all;">
+                                @device.ieee_address
+                            </div>
+                        </div>
+                    </div>
+
+                    <div style="display:flex; gap:8px;">
+                        <button style="flex:1; padding:8px 12px; background:#2196F3; color:white; border:none; 
+                                      border-radius:6px; cursor:pointer; font-weight:500; font-size:13px; transition:background 0.2s;"
+                                @onclick="() => OpenRenameModal(device)"
+                                onmouseover="this.style.background='#1976D2'"
+                                onmouseout="this.style.background='#2196F3'">
+                            ✏️ Renombrar
+                        </button>
+
+                        <button style="flex:1; padding:8px 12px; background:#f44336; color:white; border:none; 
+                                      border-radius:6px; cursor:pointer; font-weight:500; font-size:13px; transition:background 0.2s;"
+                                @onclick="() => RemoveDevice(device.ieee_address!)"
+                                onmouseover="this.style.background='#da190b'"
+                                onmouseout="this.style.background='#f44336'">
+                            🗑️ Borrar
+                        </button>
+                    </div>
+
+                </div>
+            }
+        </div>
+    }
+
+</div>
+
+<RenameDeviceModal IsOpen="_isRenameModalOpen"
+                   Device="_editingDevice"
+                   OnSaved="OnDeviceRenamed"
+                   OnClose="CloseRenameModal" />
+
+<DevicePropertySettingsModal IsOpen="_isSettingsModalOpen"
+                             Device="_settingsDevice"
+                             OnClose="CloseSettingsModal" />
+
+</div>
+
+@code {
+
+    private bool _pairingActive;
+    private string? _status;
+    private List<ZigbeeDevice>? _devices;
+    private ZigbeeDevice? _editingDevice;
+    private bool _isRenameModalOpen;
+
+    private ZigbeeDevice? _settingsDevice;
+    private bool _isSettingsModalOpen;
+
+    // Polling automático
+    private CancellationTokenSource? _pollingCancellation;
+    private Task? _pollingTask;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CheckPairingMode();
+        await LoadDevices();
+
+        // Suscribirse a DevicesUpdated para refrescar automáticamente
+        HubService.DevicesUpdated += OnDevicesUpdated;
+        await HubService.ConnectAsync();
+    }
+
+    private async void OnDevicesUpdated()
+    {
+        await LoadDevices();
+        await CheckPairingMode();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task CheckPairingMode()
+    {
+        try
+        {
+            _pairingActive = await Http.GetFromJsonAsync<bool>("api/zigbee/pairing-status");
+            if (!_pairingActive) _status = "Emparejamiento cerrado.";
+        }
+        catch
+        {
+            _pairingActive = false;
+        }
+        finally
+        {
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async Task LoadDevices()
+    {
+        try
+        {
+            _devices = await Http.GetFromJsonAsync<List<ZigbeeDevice>>("api/zigbee/devices");
+            _devices = _devices?.Where(d => d.type != "Coordinator").OrderBy(d => d.friendly_name).ToList();
+        }
+        catch
+        {
+            _devices = new List<ZigbeeDevice>();
+        }
+    }
+
+    private void OpenRenameModal(ZigbeeDevice device)
+    {
+        _editingDevice = device;
+        _isRenameModalOpen = true;
+    }
+
+    private void CloseRenameModal()
+    {
+        _isRenameModalOpen = false;
+        _editingDevice = null;
+    }
+
+    private void OpenSettingsModal(ZigbeeDevice device)
+    {
+        _settingsDevice = device;
+        _isSettingsModalOpen = true;
+    }
+
+    private void CloseSettingsModal()
+    {
+        _isSettingsModalOpen = false;
+        _settingsDevice = null;
+    }
+
+    private async Task OnDeviceRenamed()
+    {
+        _status = "Dispositivo renombrado correctamente.";
+        await LoadDevices();
+        CloseRenameModal();
+    }
+
+    private async Task RemoveDevice(string ieee)
+    {
+        if (string.IsNullOrWhiteSpace(ieee))
+            return;
+
+        if (!await ConfirmRemoval(ieee))
+            return;
+
+        _status = "Eliminando dispositivo...";
+
+        var response = await Http.PostAsJsonAsync("api/zigbee/remove-device", ieee);
+
+        if (response.IsSuccessStatusCode)
+        {
+            _status = "Dispositivo eliminado correctamente.";
+            await LoadDevices();
+        }
+        else
+        {
+            _status = $"Error eliminando: {response.StatusCode}";
+        }
+    }
+
+    private async Task<bool> ConfirmRemoval(string ieee)
+    {
+        var device = _devices?.FirstOrDefault(d => d.ieee_address == ieee);
+        if (device == null) return false;
+
+        return await JSRuntime.InvokeAsync<bool>(
+            "confirm",
+            $"¿Eliminar dispositivo '{device.friendly_name}'? Esta acción no se puede deshacer."
+        );
+    }
+
+    private async Task StartPairing()
+    {
+        var resp = await Http.PostAsync("api/zigbee/start-pairing", null);
+        _pairingActive = resp.IsSuccessStatusCode;
+        _status = resp.IsSuccessStatusCode ? "Emparejamiento activado." : "Error activando.";
+        StateHasChanged();
+
+        // Iniciar polling automático cuando se activa el emparejamiento
+        // if (_pairingActive)
+        // {
+        //     StartAutoRefresh();
+        // }
+    }
+
+    private async Task StopPairing()
+    {
+        var resp = await Http.PostAsync("api/zigbee/stop-pairing", null);
+        _pairingActive = !resp.IsSuccessStatusCode;
+        _status = resp.IsSuccessStatusCode ? "Emparejamiento cerrado." : "Error cerrando.";
+        StateHasChanged();
+
+        // Detener polling cuando se cierra el emparejamiento
+        StopCheckPairingMode();
+    }
+
+    /// <summary>
+    /// Inicia el refresh automático cada 2 segundos mientras hay emparejamiento activo
+    /// </summary>
+    private void StartAutoRefresh()
+    {
+        // Si ya hay un polling activo, no iniciar otro
+        if (_pollingTask != null && !_pollingTask.IsCompleted)
+            return;
+
+        _pollingCancellation?.Dispose();
+        _pollingCancellation = new CancellationTokenSource();
+
+        _pollingTask = CheckPairingMode(_pollingCancellation.Token);
+    }
+
+    /// <summary>
+    /// Detiene el refresh automático
+    /// </summary>
+    private void StopCheckPairingMode()
+    {
+        _pollingCancellation?.Cancel();
+    }
+
+    /// <summary>
+    /// Recarga los dispositivos periódicamente mientras hay emparejamiento activo
+    /// </summary>
+    private async Task CheckPairingMode(CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                // Esperar 2 segundos antes de cada refresh
+                await Task.Delay(2000, cancellationToken);
+
+                // Verificar si el emparejamiento sigue activo
+                await CheckPairingMode();
+
+                // Si el emparejamiento se cerró, salir del loop
+                if (!_pairingActive)
+                {
+                    break;
+                }
+
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Cancelación normal
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error en auto-refresh: {ex.Message}");
+        }
+    }
+
+    // Limpiar recursos cuando se destruye el componente
+    async ValueTask IAsyncDisposable.DisposeAsync()
+    {
+        HubService.DevicesUpdated -= OnDevicesUpdated;
+        StopCheckPairingMode();
+        _pollingCancellation?.Dispose();
+
+        if (_pollingTask != null)
+        {
+            await _pollingTask;
+        }
+    }
+
+    [Inject] private IJSRuntime JSRuntime { get; set; } = default!;
+}

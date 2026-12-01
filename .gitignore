@@ -1,0 +1,62 @@
+# From .NET Core 3.0 you can use the command: `dotnet new gitignore` to generate a customizable .gitignore file
+
+*.swp
+*.*~
+project.lock.json
+.DS_Store
+*.pyc
+
+# Visual Studio Code
+.vscode
+
+# User-specific files
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+
+# Build results
+[Dd]ebug/
+[Dd]ebugPublic/
+[Rr]elease/
+[Rr]eleases/
+x64/
+x86/
+build/
+bld/
+[Bb]in/
+[Oo]bj/
+msbuild.log
+msbuild.err
+msbuild.wrn
+
+# Visual Studio 2015
+.vs/
+
+# Datos locales del sistema (no se versionan)
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+
+# Secretos y configuración local
+.env
+*.pem
+*.key
+*.pfx
+*.p12
+appsettings.*.local.json
+
+# Datos de los contenedores
+mosquitto/data/
+mosquitto/log/
+mosquitto/config/passwd
+zigbee2mqtt/data/
+mediamtx/recordings/
+
+# Herramientas
+.claude/
+[Pp]ublish/
+TestResults/
+coverage*/
+StrykerOutput/

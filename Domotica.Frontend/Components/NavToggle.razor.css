@@ -1,0 +1,153 @@
+.nav-toggle-bar {
+background: linear-gradient(135deg, #1b6ec2 0%, #0d47a1 100%);
+    padding: 12px 16px;
+    border-bottom: 2px solid #0d47a1;
+    margin-bottom: 16px;
+    border-radius: 0 0 12px 12px;
+    display: flex;
+    align-items: center;
+}
+
+.nav-toggle-container {
+    display: flex;
+    gap: 8px;
+  align-items: center;
+    width: 100%;
+    max-width: 400px;
+}
+
+.nav-toggle-button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 10px 16px;
+    background: rgba(255, 255, 255, 0.15);
+    color: white;
+    border: 1px solid rgba(255, 255, 255, 0.3);
+    border-radius: 8px;
+    text-decoration: none;
+    font-weight: 500;
+    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    cursor: pointer;
+    font-size: 14px;
+    white-space: nowrap;
+}
+
+.nav-toggle-button:hover {
+    background: rgba(255, 255, 255, 0.25);
+    border-color: rgba(255, 255, 255, 0.5);
+    transform: translateY(-2px);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+}
+
+.nav-toggle-button.active {
+    background: white;
+    color: #1b6ec2;
+    border-color: white;
+    font-weight: 600;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+}
+
+.nav-toggle-button .bi {
+ font-size: 18px;
+    flex-shrink: 0;
+}
+
+.nav-toggle-label {
+    display: inline;
+}
+
+.nav-toggle-separator {
+    width: 1px;
+height: 24px;
+    background: rgba(255, 255, 255, 0.2);
+margin: 0 4px;
+}
+
+/* fila horizontal */
+.nav-main {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+
+/* estilo subitems */
+.nav-subitem {
+    padding: 6px 12px;
+    border-radius: 6px;
+    text-decoration: none;
+    color: rgba(255,255,255,0.8);
+    font-size: 13px;
+    transition: all 0.2s;
+}
+
+    .nav-subitem:hover {
+        color: white;
+    }
+
+    .nav-subitem.active {
+        background: rgba(255,255,255,0.2);
+        color: white;
+        font-weight: 500;
+    }
+
+@media (max-width: 768px) {
+    .nav-toggle-bar {
+        padding: 10px 12px;
+        margin-bottom: 12px;
+    }
+
+    .nav-toggle-container {
+  gap: 6px;
+  max-width: 100%;
+    }
+
+    .nav-toggle-button {
+      padding: 8px 12px;
+     font-size: 13px;
+        flex: 1;
+    }
+
+    .nav-toggle-button .bi {
+        font-size: 16px;
+    }
+
+    .nav-toggle-label {
+        display: inline;
+    }
+
+    .nav-toggle-separator {
+        height: 20px;
+        margin: 0 3px;
+    }
+}
+
+@media (max-width: 480px) {
+    .nav-toggle-bar {
+        padding: 8px 10px;
+    }
+
+    .nav-toggle-container {
+        gap: 4px;
+    }
+
+    .nav-toggle-button {
+  padding: 6px 8px;
+        font-size: 11px;
+        gap: 4px;
+    }
+
+    .nav-toggle-button .bi {
+        font-size: 14px;
+  }
+
+    .nav-toggle-label {
+        display: none;
+    }
+
+    .nav-toggle-separator {
+height: 16px;
+        margin: 0 2px;
+    }
+}

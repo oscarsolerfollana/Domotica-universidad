@@ -1,0 +1,30 @@
+﻿@using Domotica.Shared.Models
+@inject NavigationManager Navigation
+
+<div class="block">
+    <div class="row">
+        <div class="k">Grabando</div>
+        <div class="v">@((Camera.Recording) ? "Sí" : "No")</div>
+    </div>
+
+    <div class="cam">
+        <img src="@Camera.SnapshotUrl" alt="Snapshot" />
+    </div>
+
+    <div class="hint muted">
+        Aquí puedes integrar WebRTC/HLS/MJPEG según tu backend.
+    </div>
+
+    <button class="btn btn-primary btn-sm" @onclick="GoToWebRTC">
+        📹 Ver en WebRTC
+    </button>
+</div>
+
+@code {
+    [Parameter] public CameraDevice Camera { get; set; } = default!;
+
+    private void GoToWebRTC()
+    {
+        Navigation.NavigateTo($"/camera/{Camera.Id}/webrtc");
+    }
+}

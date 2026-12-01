@@ -1,0 +1,83 @@
+@using Microsoft.AspNetCore.Components.Routing
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@implements IDisposable
+
+<div class="nav-toggle-bar">
+    <div class="nav-toggle-container">
+
+        <div class="nav-brand">
+            <div class="nav-brand-icon">🏠</div>
+            <span>Domótica</span>
+        </div>
+
+        <div class="nav-main">
+            <a href="@_lastVisualizacionPath" class="nav-toggle-button @(_isHome ? "active" : "")">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
+                    <polyline points="9 22 9 12 15 12 15 22"/>
+                </svg>
+                <span class="nav-toggle-label">Visualización</span>
+            </a>
+
+            <div class="nav-toggle-separator"></div>
+
+            <a href="@_lastAdminPath" class="nav-toggle-button @(_isAdmin ? "active" : "")">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="3"/>
+                    <path d="M19.07 4.93a10 10 0 0 1 0 14.14M4.93 4.93a10 10 0 0 0 0 14.14"/>
+                    <path d="M16.24 7.76a6 6 0 0 1 0 8.49M7.76 7.76a6 6 0 0 0 0 8.49"/>
+                </svg>
+                <span class="nav-toggle-label">Administración</span>
+            </a>
+        </div>
+
+    </div>
+</div>
+
+@code {
+    private bool _isHome;
+    private bool _isAdmin;
+    private string _lastAdminPath = "/admin/home-elements";
+    private string _lastVisualizacionPath = "/visualizacion/inicio";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            var saved = await JS.InvokeAsync<string?>("sessionStorage.getItem", "lastAdminPath");
+            if (!string.IsNullOrEmpty(saved))
+                _lastAdminPath = saved;
+
+            UpdateState(Navigation.Uri);
+            Navigation.LocationChanged += OnLocationChanged;
+            StateHasChanged();
+        }
+    }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        UpdateState(e.Location);
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void UpdateState(string uri)
+    {
+        var path = new Uri(uri).AbsolutePath;
+        _isAdmin   = path.StartsWith("/admin",          StringComparison.OrdinalIgnoreCase);
+        var isVisualizacion = path == "/" || path.StartsWith("/visualizacion", StringComparison.OrdinalIgnoreCase);
+        _isHome    = isVisualizacion;
+
+        if (_isAdmin)
+        {
+            _lastAdminPath = path;
+            _ = JS.InvokeVoidAsync("sessionStorage.setItem", "lastAdminPath", path);
+        }
+
+        if (isVisualizacion && path != "/")
+            _lastVisualizacionPath = path;
+    }
+
+    public void Dispose() => Navigation.LocationChanged -= OnLocationChanged;
+}
+

@@ -1,0 +1,731 @@
+@page "/admin/home-elements"
+@using Domotica.Frontend.Components
+@using Domotica.Shared
+@using Domotica.Shared.Models
+@inject HttpClient Http
+@inject IJSRuntime JS
+
+<div class="shell">
+    <NavToggle />
+
+    <div class="page-header">
+        <div style="max-width:1200px; margin:0 auto;">
+            <h1>Panel de Administración</h1>
+        </div>
+        <div style="max-width:1200px; margin:0 auto;">
+            <div class="page-header-tabs">
+                <a href="/admin/devices"       class="page-header-tab">🔧 Dispositivos</a>
+                <a href="/admin/home-elements" class="page-header-tab active">🏠 Elementos</a>
+                <a href="/admin/cameras"       class="page-header-tab">📹 Cámaras</a>
+                <a href="/admin/scenes"        class="page-header-tab">🎬 Escenas</a>
+                <a href="/admin/rules"         class="page-header-tab">⚙️ Reglas</a>
+            </div>
+        </div>
+    </div>
+
+    <main style="max-width:1200px; margin:0 auto; padding:0 24px; display:grid; grid-template-columns:320px 1fr; gap:24px;">
+
+        <!-- LISTA DE ELEMENTOS -->
+        <section class="card" style="padding:20px;">
+            <div class="card-title">Elementos del hogar</div>
+
+            @if (_elements.Count == 0)
+            {
+                <div class="muted" style="font-size:13px;">No hay elementos creados.</div>
+            }
+            else
+            {
+                @foreach (var el in _elements)
+                {
+                    <div style="display:flex; justify-content:space-between; align-items:center; padding:10px 12px; border-radius:8px; margin-bottom:6px;
+                                background:@(el.Id == _editingElement?.Id ? "#e3f2fd" : "#f5f5f5"); cursor:pointer;"
+                         @onclick="() => StartEdit(el)">
+                        <span style="display:flex; align-items:center; gap:8px;">
+                            <img src="/images/elements/@(GetIcon(el.ElementType))" style="width:20px; height:20px; object-fit:contain;" alt="" />
+                            @el.Name
+                        </span>
+                        <button class="btn" style="font-size:11px; padding:2px 8px; background:#f44336; color:white;"
+                                @onclick:stopPropagation="true"
+                                @onclick="() => DeleteElement(el.Id)">✕</button>
+                    </div>
+                }
+            }
+
+            <button class="btn btn-primary" style="margin-top:16px; width:100%;"
+                    @onclick="StartNew">
+                + Añadir elemento
+            </button>
+        </section>
+
+        <!-- FORMULARIO DE EDICIÓN -->
+        <section class="card" style="padding:24px;">
+            @if (_editingElement == null && !_isNew)
+            {
+                <div class="muted">Selecciona o crea un elemento para editarlo.</div>
+            }
+            else
+            {
+                <div class="card-title">@(_isNew ? "Nuevo elemento" : "Editar elemento")</div>
+
+                <div style="display:grid; gap:16px;">
+                    <!-- Nombre -->
+                    <div>
+                        <label style="font-size:13px; color:#666;">Nombre</label>
+                        <input type="text" @bind="_form.Name" @bind:event="oninput" style="width:100%; padding:8px; margin-top:4px; border-radius:6px; border:1px solid #ddd;" />
+                    </div>
+
+                    <!-- Tipo -->
+                    <div style="position:relative;">
+                        <label style="font-size:13px; color:#666;">Tipo de elemento</label>
+                        <div style="position:relative; margin-top:4px;">
+                            <div @onclick="() => _typeDropdownOpen = !_typeDropdownOpen"
+                                 style="display:flex; align-items:center; gap:8px; padding:8px 12px; border-radius:6px; border:1px solid #ddd; background:white; cursor:pointer; user-select:none;">
+                                <img src="/images/elements/@GetIcon(_form.ElementType)" style="width:22px; height:22px; object-fit:contain;" alt="" />
+                                <span>@_form.ElementType.ToString()</span>
+                                <span style="margin-left:auto;">▾</span>
+                            </div>
+                            @if (_typeDropdownOpen)
+                            {
+                                <div style="position:absolute; z-index:100; width:100%; background:white; border:1px solid #ddd; border-radius:6px; box-shadow:0 4px 12px rgba(0,0,0,0.12); margin-top:2px; max-height:240px; overflow-y:auto;">
+                                    @foreach (var t in Enum.GetValues<HomeElementType>())
+                                    {
+                                        var localT = t;
+                                        <div @onclick="() => { _form.ElementType = localT; _typeDropdownOpen = false; }"
+                                             style="display:flex; align-items:center; gap:10px; padding:8px 12px; cursor:pointer; background:@(_form.ElementType == localT ? "#e3f2fd" : "white");">
+                                            <img src="/images/elements/@GetIcon(localT)" style="width:22px; height:22px; object-fit:contain;" alt="" />
+                                            <span>@localT.ToString()</span>
+                                        </div>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    </div>
+
+                    <!-- Cámara asociada o propiedades vinculadas -->
+                    @if (IsCameraType(_form.ElementType))
+                    {
+                        <div>
+                            <label style="font-size:13px; color:#666; font-weight:600;">Cámara asociada</label>
+                            @if (_cameras.Count == 0)
+                            {
+                                <div class="muted" style="font-size:13px; margin-top:6px;">
+                                    No hay cámaras disponibles.<br />
+                                    <a href="/admin/cameras" style="color:#667eea;">Crea una cámara primero →</a>
+                                </div>
+                            }
+                            else
+                            {
+                                <div style="display:grid; gap:8px; margin-top:8px;">
+                                    @foreach (var cam in _cameras)
+                                    {
+                                        var camId = cam.Id;
+                                        <div @onclick="() => _form.CameraId = camId"
+                                             style="display:flex; align-items:center; gap:12px; padding:10px 14px;
+                                                    border:2px solid @(_form.CameraId == camId ? "#667eea" : "#e0e0e0");
+                                                    border-radius:8px; cursor:pointer; background:@(_form.CameraId == camId ? "#f0f0ff" : "white");
+                                                    transition:all 0.2s ease;">
+                                            <img src="/images/elements/@(_form.ElementType == HomeElementType.CamaraInterior ? "inner_camera" : "outter_camera").png" width="24" height="24" alt="cam" />
+                                            <div>
+                                                <div style="font-weight:500; font-size:14px;">@cam.Name</div>
+                                                <div style="font-size:12px; color:#999;">@cam.Host:@cam.Port</div>
+                                            </div>
+                                        </div>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    }
+                    else
+                    {
+                    <div>
+                        <div style="margin-bottom:8px;">
+                            <label style="font-size:13px; color:#666; font-weight:600;">Propiedades vinculadas a dispositivos</label>
+                        </div>
+
+                        @if (_form.Bindings.Count == 0)
+                        {
+                            <div class="muted" style="font-size:13px;">Sin propiedades vinculadas.</div>
+                        }
+
+                        @for (int i = 0; i < _form.Bindings.Count; i++)
+                        {
+                            var idx = i;
+                            var binding = _form.Bindings[idx];
+                            <div style="background:#f9f9f9; border:1px solid #e0e0e0; border-radius:8px; padding:12px; margin-bottom:10px;">
+                                <div style="display:grid; gap:8px;">
+                                    <!-- Dispositivo -->
+                                    <div>
+                                        <label style="font-size:12px; color:#888;">Dispositivo</label>
+                                        <select @bind="binding.DevicePhysicalId"
+                                                @bind:after="() => OnDeviceSelected(idx)"
+                                                style="width:100%; padding:6px; margin-top:2px; border-radius:6px; border:1px solid #ddd; font-size:13px;">
+                                            <option value="">-- Seleccionar dispositivo --</option>
+                                            @foreach (var d in _devices)
+                                            {
+                                                <option value="@d.ieee_address">@(d.friendly_name ?? d.ieee_address)</option>
+                                            }
+                                        </select>
+                                    </div>
+
+                                    <!-- Propiedad -->
+                                    <div>
+                                        <label style="font-size:12px; color:#888;">Propiedad</label>
+                                        @if (_deviceProperties.TryGetValue(binding.DevicePhysicalId ?? "", out var propDtos) && propDtos.Count > 0)
+                                        {
+                                            <select @bind="binding.PropertyName"
+                                                    @bind:after="() => OnPropertySelected(idx)"
+                                                    style="width:100%; padding:6px; margin-top:2px; border-radius:6px; border:1px solid #ddd; font-size:13px;">
+                                                <option value="">-- Seleccionar propiedad --</option>
+                                                @foreach (var p in propDtos)
+                                                {
+                                                    <option value="@p.PropertyName">@p.PropertyName</option>
+                                                }
+                                            </select>
+                                        }
+                                        else
+                                        {
+                                            <input type="text" @bind="binding.PropertyName" placeholder="ej: contact, state, position..."
+                                                   style="width:100%; padding:6px; margin-top:2px; border-radius:6px; border:1px solid #ddd; font-size:13px;" />
+                                        }
+                                    </div>
+
+                                    <!-- Etiqueta personalizada -->
+                                    <div style="display:flex; gap:8px; align-items:flex-end;">
+                                        <div style="flex:1;">
+                                            <label style="font-size:12px; color:#888;">Etiqueta (opcional)</label>
+                                            <input type="text" @bind="binding.Label" placeholder="ej: Apertura, Encendido..."
+                                                   style="width:100%; padding:6px; margin-top:2px; border-radius:6px; border:1px solid #ddd; font-size:13px;" />
+                                        </div>
+                                        <button class="btn" style="background:#f44336; color:white; padding:6px 10px; font-size:12px;"
+                                                @onclick="() => RemoveBinding(idx)">✕</button>
+                                    </div>
+
+                                    <!-- Propiedad de cambio de estado -->
+                                    <div style="border-top:1px solid #e8e8e8; padding-top:8px; margin-top:4px;">
+                                        <label style="display:flex; align-items:center; gap:6px; font-size:12px; color:#555; cursor:pointer; font-weight:600;">
+                                            <input type="checkbox" @bind="binding.IsStateChangeProperty" style="accent-color:#667eea;" />
+                                            Propiedad de cambio de estado
+                                        </label>
+
+                                        @if (binding.IsStateChangeProperty)
+                                        {
+                                            var currentPropDto = _deviceProperties.TryGetValue(binding.DevicePhysicalId ?? "", out var dps)
+                                                ? dps.FirstOrDefault(p => p.PropertyName == binding.PropertyName)
+                                                : null;
+                                            var isBinary = currentPropDto?.Type?.ToLower() == "binary";
+                                            var isNumeric = currentPropDto?.Type?.ToLower() == "numeric";
+                                            var enumValues = (!isBinary) ? currentPropDto?.Values : null;
+                                            var operators = new[] { "=", ">", "<", ">=", "<=", "!=" };
+
+                                            <div style="margin-top:8px; display:grid; gap:12px; background:#f0f0ff; border-radius:6px; padding:10px;">
+
+                                                <!-- Valor ON -->
+                                                <div style="background:white; border:1px solid #c5cae9; border-radius:6px; padding:8px;">
+
+                                                    <label style="font-size:11px; color:#555;">Valor que activa este estado</label>
+                                                    @if (isNumeric)
+                                                    {
+                                                        <div style="display:flex; gap:4px; flex-wrap:wrap; margin-top:4px; margin-bottom:4px;">
+                                                            @foreach (var op in operators)
+                                                            {
+                                                                var opVal = op;
+                                                                <button type="button"
+                                                                        @onclick="() => binding.StateOperatorOn = opVal"
+                                                                        style="padding:3px 8px; border-radius:5px; border:2px solid @(binding.StateOperatorOn == opVal ? "#667eea" : "#ddd"); background:@(binding.StateOperatorOn == opVal ? "#e8e8ff" : "white"); font-size:12px; cursor:pointer; font-weight:@(binding.StateOperatorOn == opVal ? "700" : "400"); font-family:monospace;">
+                                                                    @opVal
+                                                                </button>
+                                                            }
+                                                        </div>
+                                                    }
+                                                    @if (isBinary)
+                                                    {
+                                                        <div style="display:flex; gap:6px; margin-top:4px;">
+                                                            <button type="button"
+                                                                    @onclick='() => binding.StateValueOn = "true"'
+                                                                    style="flex:1; padding:5px; border-radius:5px; border:2px solid @(binding.StateValueOn == "true" ? "#667eea" : "#ddd"); background:@(binding.StateValueOn == "true" ? "#e8e8ff" : "white"); font-size:12px; cursor:pointer; font-weight:@(binding.StateValueOn == "true" ? "700" : "400");">
+                                                                true
+                                                            </button>
+                                                            <button type="button"
+                                                                    @onclick='() => binding.StateValueOn = "false"'
+                                                                    style="flex:1; padding:5px; border-radius:5px; border:2px solid @(binding.StateValueOn == "false" ? "#667eea" : "#ddd"); background:@(binding.StateValueOn == "false" ? "#e8e8ff" : "white"); font-size:12px; cursor:pointer; font-weight:@(binding.StateValueOn == "false" ? "700" : "400");">
+                                                                false
+                                                            </button>
+                                                        </div>
+                                                    }
+                                                    else if (enumValues != null && enumValues.Count > 0)
+                                                    {
+                                                        <select @bind="binding.StateValueOn"
+                                                                style="width:100%; padding:5px; margin-top:2px; border-radius:5px; border:1px solid #bbb; font-size:12px;">
+                                                            <option value="">-- Seleccionar valor --</option>
+                                                            @foreach (var v in enumValues)
+                                                            {
+                                                                <option value="@v">@v</option>
+                                                            }
+                                                        </select>
+                                                    }
+                                                    else
+                                                    {
+                                                        <input type="text" @bind="binding.StateValueOn" placeholder="ej: ON, OPEN..."
+                                                               style="width:100%; padding:5px; margin-top:2px; border-radius:5px; border:1px solid #bbb; font-size:12px;" />
+                                                    }
+                                                </div>
+
+                                                <!-- Valor OFF -->
+                                                <div style="background:white; border:1px solid #c5cae9; border-radius:6px; padding:8px;">
+
+                                                    <label style="font-size:11px; color:#555;">Valor que activa este estado</label>
+                                                    @if (isNumeric)
+                                                    {
+                                                        <div style="display:flex; gap:4px; flex-wrap:wrap; margin-top:4px; margin-bottom:4px;">
+                                                            @foreach (var op in operators)
+                                                            {
+                                                                var opVal = op;
+                                                                <button type="button"
+                                                                        @onclick="() => binding.StateOperatorOff = opVal"
+                                                                        style="padding:3px 8px; border-radius:5px; border:2px solid @(binding.StateOperatorOff == opVal ? "#667eea" : "#ddd"); background:@(binding.StateOperatorOff == opVal ? "#e8e8ff" : "white"); font-size:12px; cursor:pointer; font-weight:@(binding.StateOperatorOff == opVal ? "700" : "400"); font-family:monospace;">
+                                                                    @opVal
+                                                                </button>
+                                                            }
+                                                        </div>
+                                                    }
+                                                    @if (isBinary)
+                                                    {
+                                                        <div style="display:flex; gap:6px; margin-top:4px;">
+                                                            <button type="button"
+                                                                    @onclick='() => binding.StateValueOff = "true"'
+                                                                    style="flex:1; padding:5px; border-radius:5px; border:2px solid @(binding.StateValueOff == "true" ? "#667eea" : "#ddd"); background:@(binding.StateValueOff == "true" ? "#e8e8ff" : "white"); font-size:12px; cursor:pointer; font-weight:@(binding.StateValueOff == "true" ? "700" : "400");">
+                                                                true
+                                                            </button>
+                                                            <button type="button"
+                                                                    @onclick='() => binding.StateValueOff = "false"'
+                                                                    style="flex:1; padding:5px; border-radius:5px; border:2px solid @(binding.StateValueOff == "false" ? "#667eea" : "#ddd"); background:@(binding.StateValueOff == "false" ? "#e8e8ff" : "white"); font-size:12px; cursor:pointer; font-weight:@(binding.StateValueOff == "false" ? "700" : "400");">
+                                                                false
+                                                            </button>
+                                                        </div>
+                                                    }
+                                                    else if (enumValues != null && enumValues.Count > 0)
+                                                    {
+                                                        <select @bind="binding.StateValueOff"
+                                                                style="width:100%; padding:5px; margin-top:2px; border-radius:5px; border:1px solid #bbb; font-size:12px;">
+                                                            <option value="">-- Seleccionar valor --</option>
+                                                            @foreach (var v in enumValues)
+                                                            {
+                                                                <option value="@v">@v</option>
+                                                            }
+                                                        </select>
+                                                    }
+                                                    else
+                                                    {
+                                                        <input type="text" @bind="binding.StateValueOff" placeholder="ej: OFF, CLOSE..."
+                                                               style="width:100%; padding:5px; margin-top:2px; border-radius:5px; border:1px solid #bbb; font-size:12px;" />
+                                                    }
+                                                </div>
+
+                                            </div>
+                                        }
+                                    </div>
+                                </div>
+                            </div>
+                        }
+
+                        <button class="btn" style="font-size:12px; padding:4px 12px;" @onclick="AddBinding">+ Añadir</button>
+                    </div>
+                    }
+
+                    <!-- Macros -->
+                    @if (!IsCameraType(_form.ElementType))
+                    {
+                    <div>
+                        <div style="margin-bottom:8px;">
+                            <label style="font-size:13px; color:#666; font-weight:600;">Macros</label>
+                        </div>
+
+                        @if (_form.Macros.Count == 0)
+                        {
+                            <div class="muted" style="font-size:13px;">Sin macros definidas.</div>
+                        }
+
+                        @for (int i = 0; i < _form.Macros.Count; i++)
+                        {
+                            var idx = i;
+                            var macro = _form.Macros[idx];
+                            <div style="background:#fff8e1; border:1px solid #ffe082; border-radius:8px; padding:12px; margin-bottom:10px;">
+                                <div style="display:grid; gap:8px;">
+                                    <!-- Nombre de la macro -->
+                                    <div style="display:flex; gap:8px; align-items:flex-end;">
+                                        <div style="flex:1;">
+                                            <label style="font-size:12px; color:#888;">Nombre de la macro</label>
+                                            <input type="text" @bind="macro.Name" placeholder="ej: Apagar, Subir, Encender..."
+                                                   style="width:100%; padding:6px; margin-top:2px; border-radius:6px; border:1px solid #ddd; font-size:13px;" />
+                                        </div>
+                                        <button class="btn" style="background:#f44336; color:white; padding:6px 10px; font-size:12px;"
+                                                @onclick="() => RemoveMacro(idx)">✕</button>
+                                    </div>
+
+                                    <!-- Dispositivo -->
+                                    <div>
+                                        <label style="font-size:12px; color:#888;">Dispositivo</label>
+                                        <select @bind="macro.DevicePhysicalId"
+                                                @bind:after="() => OnMacroDeviceSelected(idx)"
+                                                style="width:100%; padding:6px; margin-top:2px; border-radius:6px; border:1px solid #ddd; font-size:13px;">
+                                            <option value="">-- Seleccionar dispositivo --</option>
+                                            @foreach (var d in _devices)
+                                            {
+                                                <option value="@d.ieee_address">@(d.friendly_name ?? d.ieee_address)</option>
+                                            }
+                                        </select>
+                                    </div>
+
+                                    <!-- Propiedad -->
+                                    <div>
+                                        <label style="font-size:12px; color:#888;">Propiedad</label>
+                                        @if (_deviceProperties.TryGetValue(macro.DevicePhysicalId ?? "", out var macroPropDtos) && macroPropDtos.Count > 0)
+                                        {
+                                            var writableMacroPropDtos = macroPropDtos.Where(p => (p.Access & 2) != 0).ToList();
+                                            <select @bind="macro.PropertyName"
+                                                    @bind:after="() => OnMacroPropertySelected(idx)"
+                                                    style="width:100%; padding:6px; margin-top:2px; border-radius:6px; border:1px solid #ddd; font-size:13px;">
+                                                <option value="">-- Seleccionar propiedad --</option>
+                                                @foreach (var p in writableMacroPropDtos)
+                                                {
+                                                    <option value="@p.PropertyName">@p.PropertyName</option>
+                                                }
+                                            </select>
+                                        }
+                                        else
+                                        {
+                                            <input type="text" @bind="macro.PropertyName" placeholder="ej: state, position..."
+                                                   style="width:100%; padding:6px; margin-top:2px; border-radius:6px; border:1px solid #ddd; font-size:13px;" />
+                                        }
+                                    </div>
+
+                                    <!-- Valor -->
+                                    <div>
+                                        <label style="font-size:12px; color:#888;">Valor</label>
+                                        @{
+                                            var macroPropDto = _deviceProperties.TryGetValue(macro.DevicePhysicalId ?? "", out var mdps)
+                                                ? mdps.FirstOrDefault(p => p.PropertyName == macro.PropertyName)
+                                                : null;
+                                            var macroIsBinary = macroPropDto?.Type?.ToLower() == "binary";
+                                            var macroIsComposite = macroPropDto?.Type?.ToLower() == "composite";
+                                            var macroEnumValues = (!macroIsBinary) ? macroPropDto?.Values : null;
+                                        }
+                                        @if (macroIsBinary)
+                                        {
+                                            <div style="display:flex; gap:6px; margin-top:4px;">
+                                                <button type="button"
+                                                        @onclick='() => macro.Value = "true"'
+                                                        style="flex:1; padding:5px; border-radius:5px; border:2px solid @(macro.Value == "true" ? "#f9a825" : "#ddd"); background:@(macro.Value == "true" ? "#fff8e1" : "white"); font-size:12px; cursor:pointer; font-weight:@(macro.Value == "true" ? "700" : "400");">
+                                                    true
+                                                </button>
+                                                <button type="button"
+                                                        @onclick='() => macro.Value = "false"'
+                                                        style="flex:1; padding:5px; border-radius:5px; border:2px solid @(macro.Value == "false" ? "#f9a825" : "#ddd"); background:@(macro.Value == "false" ? "#fff8e1" : "white"); font-size:12px; cursor:pointer; font-weight:@(macro.Value == "false" ? "700" : "400");">
+                                                    false
+                                                </button>
+                                            </div>
+                                        }
+                                        else if (macroEnumValues != null && macroEnumValues.Count > 0)
+                                        {
+                                            <select @bind="macro.Value"
+                                                    style="width:100%; padding:6px; margin-top:2px; border-radius:6px; border:1px solid #ddd; font-size:13px;">
+                                                <option value="">-- Seleccionar valor --</option>
+                                                @foreach (var v in macroEnumValues)
+                                                {
+                                                    <option value="@v">@v</option>
+                                                }
+                                            </select>
+                                        }
+                                        else if (macroIsComposite)
+                                        {
+                                            var macroIdx = idx;
+                                            <ColorPickerPalette Value="@macro.Value"
+                                                                ValueChanged="@(hex => { _form.Macros[macroIdx].Value = hex; })" />
+                                        }
+                                        else
+                                        {
+                                            <input type="text" @bind="macro.Value" placeholder="ej: valor numérico..."
+                                                   style="width:100%; padding:6px; margin-top:2px; border-radius:6px; border:1px solid #ddd; font-size:13px;" />
+                                        }
+                                    </div>
+                                </div>
+                            </div>
+                        }
+
+                        <button class="btn" style="font-size:12px; padding:4px 12px; background:#f9a825; color:white; border:none; border-radius:6px; cursor:pointer;" @onclick="AddMacro">+ Añadir macro</button>
+                    </div>
+                    }
+
+                    <!-- Acciones -->
+                    <div style="display:flex; gap:10px; justify-content:flex-end;">
+                        <button class="btn" @onclick="CancelEdit">Cancelar</button>
+                        <button class="btn btn-primary" @onclick="SaveAsync" disabled="@(string.IsNullOrWhiteSpace(_form.Name) || (IsCameraType(_form.ElementType) && _form.CameraId == null) || _form.Macros.Any(m => string.IsNullOrWhiteSpace(m.Name) || string.IsNullOrWhiteSpace(m.DevicePhysicalId) || string.IsNullOrWhiteSpace(m.PropertyName) || string.IsNullOrWhiteSpace(m.Value)))">
+                            @(_isNew ? "Crear" : "Guardar cambios")
+                        </button>
+                    </div>
+                </div>
+            }
+        </section>
+    </main>
+</div>
+
+<ToastNotification @ref="_toast" />
+
+@code {
+    private List<HomeElementDto> _elements = new();
+    private List<ZigbeeDevice> _devices = new();
+    private Dictionary<string, List<DevicePropertyDto>> _deviceProperties = new();
+    private List<OnvifCameraDto> _cameras = new();
+
+    private HomeElementDto? _editingElement;
+    private bool _isNew = false;
+
+    private ToastNotification _toast = default!;
+    private HomeElementFormModel _form = new();
+    private bool _typeDropdownOpen = false;
+
+    private static bool IsCameraType(HomeElementType t) =>
+        t == HomeElementType.CamaraInterior || t == HomeElementType.CamaraExterior;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadElementsAsync();
+
+        try
+        {
+            var devices = await Http.GetFromJsonAsync<List<ZigbeeDevice>>("api/zigbee/devices");
+            _devices = devices?.Where(d => d.type != "Coordinator").ToList() ?? new();
+        }
+        catch { }
+
+        try
+        {
+            _cameras = await Http.GetFromJsonAsync<List<OnvifCameraDto>>("api/cameras") ?? new();
+        }
+        catch { }
+
+        foreach (var d in _devices)
+        {
+            if (d.ieee_address != null)
+                await LoadDevicePropertiesAsync(d.ieee_address);
+        }
+    }
+
+    private async Task LoadElementsAsync()
+    {
+        try
+        {
+            _elements = await Http.GetFromJsonAsync<List<HomeElementDto>>("api/home-elements") ?? new();
+        }
+        catch { _elements = new(); }
+    }
+
+    private async Task LoadDevicePropertiesAsync(string physicalId)
+    {
+        if (_deviceProperties.ContainsKey(physicalId)) return;
+        try
+        {
+            var props = await Http.GetFromJsonAsync<List<DevicePropertyDto>>(
+                $"api/zigbee/devices/{Uri.EscapeDataString(physicalId)}/properties");
+            _deviceProperties[physicalId] = props ?? new();
+        }
+        catch
+        {
+            _deviceProperties[physicalId] = new();
+        }
+    }
+
+    private void StartNew()
+    {
+        _isNew = true;
+        _editingElement = null;
+        _form = new HomeElementFormModel();
+        _typeDropdownOpen = false;
+    }
+
+    private void StartEdit(HomeElementDto el)
+    {
+        _isNew = false;
+        _editingElement = el;
+        _form = new HomeElementFormModel
+        {
+            Name        = el.Name,
+            ElementType = el.ElementType,
+            CameraId    = el.CameraId,
+            Bindings    = el.Bindings.Select(b => new SaveHomeElementBindingRequest
+            {
+                DevicePhysicalId      = b.DevicePhysicalId,
+                PropertyName          = b.PropertyName,
+                Label                 = b.Label,
+                IsStateChangeProperty = b.IsStateChangeProperty,
+                StateValueOn          = b.StateValueOn,
+                StateOperatorOn       = b.StateOperatorOn,
+                StateValueOff         = b.StateValueOff,
+                StateOperatorOff      = b.StateOperatorOff
+            }).ToList(),
+            Macros = el.Macros.Select(m => new SaveHomeElementMacroRequest
+            {
+                Name             = m.Name,
+                DevicePhysicalId = m.DevicePhysicalId,
+                PropertyName     = m.PropertyName,
+                Value            = m.Value
+            }).ToList()
+        };
+    }
+
+    private void CancelEdit()
+    {
+        _isNew = false;
+        _editingElement = null;
+        _form = new HomeElementFormModel();
+        _typeDropdownOpen = false;
+    }
+
+    private void AddBinding()
+    {
+        _form.Bindings.Add(new SaveHomeElementBindingRequest());
+    }
+
+    private void RemoveBinding(int index)
+    {
+        _form.Bindings.RemoveAt(index);
+    }
+
+    private void AddMacro()
+    {
+        _form.Macros.Add(new SaveHomeElementMacroRequest());
+    }
+
+    private void RemoveMacro(int index)
+    {
+        _form.Macros.RemoveAt(index);
+    }
+
+    private async Task OnMacroDeviceSelected(int idx)
+    {
+        var physicalId = _form.Macros[idx].DevicePhysicalId;
+        _form.Macros[idx].PropertyName = string.Empty;
+        _form.Macros[idx].Value = string.Empty;
+        if (!string.IsNullOrEmpty(physicalId))
+        {
+            await LoadDevicePropertiesAsync(physicalId);
+            StateHasChanged();
+        }
+    }
+
+    private void OnMacroPropertySelected(int idx)
+    {
+        _form.Macros[idx].Value = string.Empty;
+    }
+
+    private async Task OnDeviceSelected(int idx)
+    {
+        var physicalId = _form.Bindings[idx].DevicePhysicalId;
+        _form.Bindings[idx].PropertyName = string.Empty;
+        _form.Bindings[idx].IsStateChangeProperty = false;
+        if (!string.IsNullOrEmpty(physicalId))
+        {
+            await LoadDevicePropertiesAsync(physicalId);
+            StateHasChanged();
+        }
+    }
+
+    private void OnPropertySelected(int idx)
+    {
+        // Al cambiar la propiedad, resetear la configuración de estado
+        _form.Bindings[idx].IsStateChangeProperty = false;
+        _form.Bindings[idx].StateValueOn = null;
+    }
+
+    private async Task SaveAsync()
+    {
+        var request = new SaveHomeElementRequest
+        {
+            Name        = _form.Name,
+            ElementType = _form.ElementType,
+            CameraId    = IsCameraType(_form.ElementType) ? _form.CameraId : null,
+            Bindings    = _form.Bindings
+                .Where(b => !string.IsNullOrEmpty(b.DevicePhysicalId) && !string.IsNullOrEmpty(b.PropertyName))
+                .ToList(),
+            Macros = _form.Macros
+                .Where(m => !string.IsNullOrEmpty(m.Name) && !string.IsNullOrEmpty(m.DevicePhysicalId) && !string.IsNullOrEmpty(m.PropertyName))
+                .ToList()
+        };
+
+        try
+        {
+            string toastMessage;
+            if (_isNew)
+            {
+                var resp = await Http.PostAsJsonAsync("api/home-elements", request);
+                toastMessage = $"Elemento '{request.Name}' creado correctamente.";
+
+
+            }
+            else
+            {
+                await Http.PutAsJsonAsync($"api/home-elements/{_editingElement!.Id}", request);
+                toastMessage = $"Elemento '{request.Name}' actualizado correctamente.";
+            }
+
+            await LoadElementsAsync();
+            CancelEdit();
+            StateHasChanged();
+            await Task.Yield();
+            await _toast.ShowAsync(toastMessage, ToastNotification.ToastType.Success);
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine("Error guardando elemento: " + ex.Message);
+            await _toast.ShowAsync("Error al guardar el elemento.", ToastNotification.ToastType.Error);
+        }
+    }
+
+    private async Task DeleteElement(Guid id)
+    {
+        var name = _elements.FirstOrDefault(e => e.Id == id)?.Name ?? "Elemento";
+        var confirmed = await JS.InvokeAsync<bool>("confirm", $"¿Eliminar '{name}'? Esta acción no se puede deshacer.");
+        if (!confirmed) return;
+        try
+        {
+            await Http.DeleteAsync($"api/home-elements/{id}");
+            await LoadElementsAsync();
+            if (_editingElement?.Id == id) CancelEdit();
+            StateHasChanged();
+            await Task.Yield();
+            await _toast.ShowAsync($"'{name}' eliminado correctamente.", ToastNotification.ToastType.Warning);
+        }
+        catch
+        {
+            await _toast.ShowAsync("Error al eliminar el elemento.", ToastNotification.ToastType.Error);
+        }
+    }
+
+    private static string GetIcon(HomeElementType type) => type switch
+    {
+        HomeElementType.Puerta => "door_1.png",
+        HomeElementType.Ventana => "window_1.png",
+        HomeElementType.Persiana => "blind_0.png",
+        HomeElementType.Cortina => "curtain_0.png",
+        HomeElementType.Lampara => "lamp_1.png",
+        HomeElementType.Bombilla => "light_1.png",
+        HomeElementType.Toldo => "awning_0.png",
+        HomeElementType.Radiador => "heater.png",
+        HomeElementType.AireAcondicionado => "air_conditioner.png",
+        HomeElementType.Temperatura => "temperature.png",
+        HomeElementType.CamaraInterior => "inner_camera.png",
+        HomeElementType.CamaraExterior => "outter_camera.png",
+        HomeElementType.Television => "tv.png",
+        HomeElementType.Videoportero => "intercom.png",
+        HomeElementType.Garaje => "garage_0.png"
+    };
+
+    private class HomeElementFormModel
+    {
+        public string Name { get; set; } = string.Empty;
+        public HomeElementType ElementType { get; set; } = HomeElementType.Persiana;
+        public Guid? CameraId { get; set; }
+        public List<SaveHomeElementBindingRequest> Bindings { get; set; } = new();
+        public List<SaveHomeElementMacroRequest> Macros { get; set; } = new();
+    }
+}

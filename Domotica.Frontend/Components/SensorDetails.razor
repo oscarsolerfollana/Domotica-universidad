@@ -1,0 +1,72 @@
+﻿@using Domotica.Shared.Models
+
+<div class="block">
+    <div class="row">
+        <div class="k">Tipo</div>
+        <div class="v">@Sensor.SensorType</div>
+    </div>
+
+    <div class="row">
+        <div class="k">Batería</div>
+        <div class="v">@Sensor.BatteryPercent%</div>
+    </div>
+
+    @if (Sensor.SensorType == SensorType.Temperatura)
+    {
+        <div class="row">
+            <div class="k">Lectura</div>
+            <div class="v">@Sensor.NumericValue?.ToString("0.0") @Sensor.Unit</div>
+        </div>
+    }
+    else
+    {
+        <div class="row">
+            <div class="k">Estado</div>
+            <div class="v">
+                @BinaryLabel(Sensor)
+            </div>
+        </div>
+
+        <div class="actions">
+            <button class="btn danger" @onclick="TriggerIfCritical" disabled="@(!Sensor.Online)">
+                Marcar evento crítico (alerta)
+            </button>
+        </div>
+        <div class="hint muted">
+            Útil para: gas detectado, inundación detectada, puerta/ventana forzada, etc.
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public SensorDevice Sensor { get; set; } = default!;
+    [Parameter] public Action<string> OnTriggerAlerta { get; set; } = _ => { };
+
+    private string BinaryLabel(SensorDevice s)
+    {
+        var st = s.BinaryState ?? false;
+
+        return s.SensorType switch
+        {
+            SensorType.Puerta => st ? "Abierta" : "Cerrada",
+            SensorType.Ventana => st ? "Abierta" : "Cerrada",
+            SensorType.Inundacion => st ? "AGUA DETECTADA" : "Normal",
+            SensorType.Gas => st ? "GAS DETECTADO" : "Normal",
+            _ => st ? "Activo" : "Inactivo",
+        };
+    }
+
+    private void TriggerIfCritical()
+    {
+        var reason = Sensor.SensorType switch
+        {
+            SensorType.Gas => "Gas detectado",
+            SensorType.Inundacion => "Inundación detectada",
+            SensorType.Puerta => "Evento puerta",
+            SensorType.Ventana => "Evento ventana",
+            _ => "Evento crítico sensor"
+        };
+
+        OnTriggerAlerta($"{reason} • {Sensor.Name}");
+    }
+}

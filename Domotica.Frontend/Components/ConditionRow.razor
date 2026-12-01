@@ -1,0 +1,157 @@
+@using Domotica.Shared.Models
+
+<div style="display: grid; grid-template-columns: 1fr 1fr 1fr 50px; gap: 12px; align-items: end; padding: 12px; background: #f5f5f5; border-radius: 8px; border-left: 3px solid #2196F3;">
+
+    <!-- Field Selector -->
+    <div>
+        <label style="display: block; font-size: 12px; font-weight: 500; margin-bottom: 6px; color: #666;">Campo</label>
+        <select @onchange="OnFieldChanged" 
+                value="@Condition.Field"
+                style="width: 100%; padding: 8px; border: 1px solid #ddd; border-radius: 6px; font-size: 14px;">
+            <option value="">-- Selecciona campo --</option>
+            @foreach (var field in AvailableFields)
+            {
+                <option value="@field.Name">@field.DisplayName</option>
+            }
+        </select>
+    </div>
+
+    <!-- Operator Selector -->
+    <div>
+        <label style="display: block; font-size: 12px; font-weight: 500; margin-bottom: 6px; color: #666;">Operador</label>
+        <select @onchange="OnOperatorChanged"
+                value="@Condition.Operator"
+                disabled="@(string.IsNullOrEmpty(Condition.Field))"
+                style="width: 100%; padding: 8px; border: 1px solid #ddd; border-radius: 6px; font-size: 14px; @(string.IsNullOrEmpty(Condition.Field) ? "background: #f0f0f0; cursor: not-allowed;" : "")">
+            <option value="">-- Selecciona operador --</option>
+            @foreach (var op in GetCompatibleOperators())
+            {
+                <option value="@op.Value">@op.DisplayName</option>
+            }
+        </select>
+    </div>
+
+    <!-- Value Input - Dynamic Type -->
+    <div>
+        <label style="display: block; font-size: 12px; font-weight: 500; margin-bottom: 6px; color: #666;">Valor</label>
+
+        @if (string.IsNullOrEmpty(Condition.Field))
+        {
+            <input type="text" 
+                   placeholder="Selecciona campo primero"
+                   disabled
+                   style="width: 100%; padding: 8px; border: 1px solid #ddd; border-radius: 6px; font-size: 14px; background: #f0f0f0; cursor: not-allowed;" />
+        }
+        else
+        {
+            var fieldDef = AvailableFields.FirstOrDefault(f => f.Name == Condition.Field);
+
+            @if (fieldDef?.Type == "select")
+            {
+                <select @onchange="OnValueChanged"
+                        value="@(Condition.Value?.ToString() ?? "")"
+                        style="width: 100%; padding: 8px; border: 1px solid #ddd; border-radius: 6px; font-size: 14px;">
+                    <option value="">-- Selecciona --</option>
+                    @foreach (var option in fieldDef.SelectOptions)
+                    {
+                        <option value="@option">@option</option>
+                    }
+                </select>
+            }
+            else if (fieldDef?.Type == "number")
+            {
+                <input type="number" 
+                       @onchange="OnValueChanged"
+                       value="@(Condition.Value?.ToString() ?? "")"
+                       placeholder="Introduce número"
+                       style="width: 100%; padding: 8px; border: 1px solid #ddd; border-radius: 6px; font-size: 14px;" />
+            }
+            else if (fieldDef?.Type == "time")
+            {
+                <input type="time" 
+                       @onchange="OnValueChanged"
+                       value="@(Condition.Value?.ToString() ?? "")"
+                       style="width: 100%; padding: 8px; border: 1px solid #ddd; border-radius: 6px; font-size: 14px;" />
+            }
+            else
+            {
+                <input type="text" 
+                       @onchange="OnValueChanged"
+                       value="@(Condition.Value?.ToString() ?? "")"
+                       placeholder="Introduce valor"
+                       style="width: 100%; padding: 8px; border: 1px solid #ddd; border-radius: 6px; font-size: 14px;" />
+            }
+        }
+    </div>
+
+    <!-- Delete Button -->
+    <div style="text-align: center;">
+        <button type="button"
+                class="btn btn-sm btn-danger"
+                @onclick="OnDelete"
+                style="padding: 8px 12px; font-size: 12px;">
+            🗑️
+        </button>
+    </div>
+
+</div>
+
+@code {
+    [Parameter]
+    public IConditionData Condition { get; set; } = new ConditionData();
+
+    [Parameter]
+    public List<FieldDefinition> AvailableFields { get; set; } = new();
+
+    [Parameter]
+    public List<OperatorDefinition> AvailableOperators { get; set; } = new();
+
+    [Parameter]
+    public EventCallback OnConditionChanged { get; set; }
+
+    [Parameter]
+    public EventCallback OnConditionDelete { get; set; }
+
+    private async Task OnFieldChanged(ChangeEventArgs e)
+    {
+        Condition.Field = e.Value?.ToString() ?? "";
+        Condition.Operator = ""; // Reset operator
+        Condition.Value = null; // Reset value
+        await OnConditionChanged.InvokeAsync();
+    }
+
+    private async Task OnOperatorChanged(ChangeEventArgs e)
+    {
+        Condition.Operator = e.Value?.ToString() ?? "";
+        await OnConditionChanged.InvokeAsync();
+    }
+
+    private async Task OnValueChanged(ChangeEventArgs e)
+    {
+        Condition.Value = e.Value;
+        await OnConditionChanged.InvokeAsync();
+    }
+
+    private async Task OnDelete()
+    {
+        await OnConditionDelete.InvokeAsync();
+    }
+
+    private List<OperatorDefinition> GetCompatibleOperators()
+    {
+        var field = AvailableFields.FirstOrDefault(f => f.Name == Condition.Field);
+        if (field == null)
+            return new();
+
+        return AvailableOperators
+            .Where(op => op.CompatibleTypes.Contains(field.Type))
+            .ToList();
+    }
+
+    public class ConditionRowData
+    {
+        public string Field { get; set; } = string.Empty;
+        public string Operator { get; set; } = string.Empty;
+        public object? Value { get; set; }
+    }
+}

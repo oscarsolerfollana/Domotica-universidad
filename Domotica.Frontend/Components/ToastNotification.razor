@@ -1,0 +1,70 @@
+@if (_visible)
+{
+    <div style="position:fixed; bottom:28px; right:28px; z-index:99999;
+                background:@_background; color:white;
+                padding:14px 20px; border-radius:12px;
+                box-shadow:0 8px 24px rgba(0,0,0,0.2);
+                display:flex; align-items:center; gap:10px;
+                animation:toastIn 0.3s ease-out;
+                min-width:260px; max-width:380px; font-size:14px; font-weight:500;">
+        <span style="font-size:20px;">@_icon</span>
+        <span>@_message</span>
+    </div>
+}
+
+<style>
+    @@keyframes toastIn {
+        from { opacity: 0; transform: translateY(20px); }
+        to   { opacity: 1; transform: translateY(0); }
+    }
+</style>
+
+@code {
+    private bool _visible = false;
+    private string _message = string.Empty;
+    private string _icon = "✅";
+    private string _background = "#4caf50";
+
+    private System.Threading.CancellationTokenSource? _cts;
+
+    public async Task ShowAsync(string message, ToastType type = ToastType.Success, int durationMs = 3000)
+    {
+        _cts?.Cancel();
+        _cts = new System.Threading.CancellationTokenSource();
+
+        _message = message;
+
+        switch (type)
+        {
+            case ToastType.Success:
+                _icon = "✅";
+                _background = "#4caf50";
+                break;
+            case ToastType.Error:
+                _icon = "❌";
+                _background = "#f44336";
+                break;
+            case ToastType.Warning:
+                _icon = "⚠️";
+                _background = "#ff9800";
+                break;
+            case ToastType.Info:
+                _icon = "ℹ️";
+                _background = "#2196f3";
+                break;
+        }
+
+        _visible = true;
+        StateHasChanged();
+
+        try
+        {
+            await Task.Delay(durationMs, _cts.Token);
+            _visible = false;
+            StateHasChanged();
+        }
+        catch (TaskCanceledException) { }
+    }
+
+    public enum ToastType { Success, Error, Warning, Info }
+}

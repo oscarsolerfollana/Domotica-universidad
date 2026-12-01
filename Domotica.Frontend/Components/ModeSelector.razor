@@ -1,0 +1,22 @@
+﻿@using Domotica.Shared.Models
+
+<div class="mode">
+    <label class="muted">Modo</label>
+    <select class="select" value="@Mode" @onchange="OnChanged">
+        @foreach (var m in Enum.GetValues<HouseMode>())
+        {
+            <option value="@m">@m</option>
+        }
+    </select>
+</div>
+
+@code {
+    [Parameter] public HouseMode Mode { get; set; }
+    [Parameter] public Action<HouseMode> OnModeChanged { get; set; } = _ => { };
+
+    private void OnChanged(ChangeEventArgs e)
+    {
+        if (Enum.TryParse<HouseMode>(e.Value?.ToString(), out var m))
+            OnModeChanged(m);
+    }
+}

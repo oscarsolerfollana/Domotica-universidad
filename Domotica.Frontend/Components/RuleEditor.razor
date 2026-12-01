@@ -1,0 +1,862 @@
+@using Domotica.Shared
+@using Domotica.Shared.Models
+@using System.Text.Json
+@inject HttpClient Http
+
+<div class="-rule-editor">
+
+    <!-- Nombre -->
+    <div class="cre-section">
+        <label class="cre-label">Nombre de la regla</label>
+        <input type="text" class="cre-input" @bind="_name" placeholder="Ej: Apagar luces al cerrar puerta…" />
+    </div>
+
+    <!-- ══════════ TRIGGER ══════════ -->
+    <div class="cre-section">
+        <div class="cre-section-title">⚡ Trigger</div>
+
+        <label class="cre-label">Tipo</label>
+        <select class="cre-select" @bind="_trigger.Kind" @bind:after="OnTriggerKindChanged">
+            <option value="@TriggerKind.DeviceEvent">🔌 Evento de dispositivo</option>
+            <option value="@TriggerKind.ElementEvent">🏠 Elemento del hogar</option>
+            <option value="@TriggerKind.TimeSchedule">🕐 Programación horaria</option>
+            <option value="@TriggerKind.SceneChanged">🎬 Cambio de escena</option>
+        </select>
+
+        @switch (_trigger.Kind)
+        {
+            case TriggerKind.DeviceEvent:
+                <div class="cre-row">
+                    <div class="cre-field">
+                        <label class="cre-label">Dispositivo</label>
+                        <select class="cre-select" @bind="_trigger.DeviceId" @bind:after="OnTriggerDeviceChanged">
+                            <option value="">-- Seleccionar --</option>
+                            @foreach (var d in _devices)
+                            {
+                                <option value="@d.IeeeAddress">@d.FriendlyName</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="cre-field">
+                        <label class="cre-label">Propiedad</label>
+                        <select class="cre-select" @bind="_trigger.Property" @bind:after="OnTriggerPropertyChanged">
+                            <option value="">-- Seleccionar --</option>
+                            @foreach (var ev in _triggerDeviceEvents)
+                            {
+                                <option value="@ev.Id">@ev.DisplayName</option>
+                            }
+                        </select>
+                    </div>
+                </div>
+                @if (!string.IsNullOrEmpty(_trigger.Property))
+                {
+                    var evDef = _triggerDeviceEvents.FirstOrDefault(e => e.Id == _trigger.Property);
+                    <div class="cre-row">
+                        <div class="cre-field cre-field--sm">
+                            <label class="cre-label">Operador</label>
+                            <select class="cre-select" @bind="_trigger.Operator">
+                                @if (evDef?.ValueType == DeviceEventValueType.Numeric)
+                                {
+                                    <option value="==">==</option>
+                                    <option value="!=">!=</option>
+                                    <option value=">">&gt;</option>
+                                    <option value=">=">&gt;=</option>
+                                    <option value="<">&lt;</option>
+                                    <option value="<=">&lt;=</option>
+                                }
+                                else
+                                {
+                                    <option value="==">es</option>
+                                    <option value="!=">no es</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="cre-field">
+                            <label class="cre-label">Valor</label>
+                            @if (evDef?.ValueType == DeviceEventValueType.Boolean && evDef.BoolOptions.Count > 0)
+                            {
+                                <select class="cre-select" @bind="_trigger.Value">
+                                    @foreach (var opt in evDef.BoolOptions)
+                                    {
+                                        <option value="@opt">@opt</option>
+                                    }
+                                </select>
+                            }
+                            else
+                            {
+                                <input type="@(evDef?.ValueType == DeviceEventValueType.Numeric ? "number" : "text")"
+                                       class="cre-input" @bind="_trigger.Value" />
+                            }
+                        </div>
+                    </div>
+                }
+                break;
+
+            case TriggerKind.ElementEvent:
+                <div class="cre-row">
+                    <div class="cre-field">
+                        <label class="cre-label">Elemento</label>
+                        <select class="cre-select" @bind="_trigger.ElementId" @bind:after="OnTriggerElementChanged">
+                            <option value="">-- Seleccionar --</option>
+                            @foreach (var el in _elements)
+                            {
+                                <option value="@el.Id">@el.Name</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="cre-field">
+                        <label class="cre-label">Propiedad</label>
+                        <select class="cre-select" @bind="_trigger.ElementProp" @bind:after="OnTriggerPropChanged">
+                            <option value="">-- Seleccionar --</option>
+                            @foreach (var b in _triggerElementBindings)
+                            {
+                                <option value="@b.PropertyName">@(string.IsNullOrEmpty(b.Label) ? b.PropertyName : b.Label)</option>
+                            }
+                        </select>
+                    </div>
+                </div>
+                <div class="cre-row">
+                    <div class="cre-field cre-field--sm">
+                        <label class="cre-label">Operador</label>
+                        <select class="cre-select" @bind="_trigger.ElementOp">
+                            <option value="==">==</option>
+                            <option value="!=">!=</option>
+                            <option value=">">&gt;</option>
+                            <option value=">=">&gt;=</option>
+                            <option value="<">&lt;</option>
+                            <option value="<=">&lt;=</option>
+                        </select>
+                    </div>
+                    <div class="cre-field">
+                        <label class="cre-label">Valor</label>
+                        @if (_triggerEnumOpts.Count > 0)
+                        {
+                            <div class="cre-value-options">
+                                @foreach (var opt in _triggerEnumOpts)
+                                {
+                                    var localOpt = opt;
+                                    <button type="button"
+                                            class="cre-value-btn @(_trigger.ElementValue == localOpt ? "active" : "")"
+                                            @onclick="() => { _trigger.ElementValue = localOpt; StateHasChanged(); }">
+                                        @localOpt
+                                    </button>
+                                }
+                            </div>
+                        }
+                        else if (_triggerIsBinary)
+                        {
+                            <div class="cre-value-options">
+                                <button type="button"
+                                        class="cre-value-btn @(_trigger.ElementValue == _triggerOnVal ? "active" : "")"
+                                        @onclick="() => { _trigger.ElementValue = _triggerOnVal; StateHasChanged(); }">
+                                    @_triggerOnVal
+                                </button>
+                                <button type="button"
+                                        class="cre-value-btn @(_trigger.ElementValue == _triggerOffVal ? "active" : "")"
+                                        @onclick="() => { _trigger.ElementValue = _triggerOffVal; StateHasChanged(); }">
+                                    @_triggerOffVal
+                                </button>
+                            </div>
+                        }
+                        else if (_triggerIsNumeric)
+                        {
+                            <input type="number" class="cre-input"
+                                   min="@_triggerNumMin"
+                                   max="@_triggerNumMax"
+                                   @bind="_trigger.ElementValue" />
+                        }
+                        else
+                        {
+                            <input type="text" class="cre-input" @bind="_trigger.ElementValue" />
+                        }
+                    </div>
+                </div>
+                break;
+
+            case TriggerKind.TimeSchedule:
+                <div class="cre-field">
+                    <label class="cre-label">Expresión Cron</label>
+                    <input type="text" class="cre-input" @bind="_trigger.Cron" placeholder="0 8 * * *" />
+                    <span class="cre-hint">Ej: "0 8 * * *" = cada día a las 08:00</span>
+                </div>
+                break;
+
+            case TriggerKind.SceneChanged:
+                <div class="cre-field">
+                    <label class="cre-label">Escena</label>
+                    <select class="cre-select" @bind="_trigger.SceneId">
+                        <option value="">-- Cualquier escena --</option>
+                        @foreach (var s in _scenes)
+                        {
+                            <option value="@s.Id">@s.Name</option>
+                        }
+                    </select>
+                </div>
+                break;
+        }
+    </div>
+
+    <!-- ══════════ CONDICIONES ══════════ -->
+    <div class="cre-section">
+        <div class="cre-section-title">🔍 Condiciones <span class="cre-hint">(opcionales)</span></div>
+
+        @for (int i = 0; i < _conditions.Count; i++)
+        {
+            var idx = i;
+            var cond = _conditions[idx];
+
+            @if (idx > 0)
+            {
+                <div class="cre-and-label">AND</div>
+            }
+
+            <div class="cre-card">
+                <div class="cre-card-header">
+                    <select class="cre-select cre-select--inline" @bind="cond.Kind" @bind:after="() => OnConditionKindChanged(cond)">
+                        <option value="@ConditionKind.TimeRange">🕐 Rango horario</option>
+                        <option value="@ConditionKind.Scene">🎬 Escena activa</option>
+                        <option value="@ConditionKind.ControlElement">🏠 Propiedad de elemento</option>
+                    </select>
+                    <button type="button" class="cre-btn-remove" @onclick="() => RemoveCondition(idx)">✕</button>
+                </div>
+
+                @switch (cond.Kind)
+                {
+                    case ConditionKind.TimeRange:
+                        <div class="cre-row">
+                            <div class="cre-field">
+                                <label class="cre-label">Desde</label>
+                                <input type="text" class="cre-input" placeholder="HH:mm"
+                                       pattern="[0-9]{2}:[0-9]{2}"
+                                       @bind="cond.TimeFrom" />
+                            </div>
+                            <div class="cre-field">
+                                <label class="cre-label">Hasta</label>
+                                <input type="text" class="cre-input" placeholder="HH:mm"
+                                       pattern="[0-9]{2}:[0-9]{2}"
+                                       @bind="cond.TimeTo" />
+                            </div>
+                        </div>
+                        break;
+
+                    case ConditionKind.Scene:
+                        <div class="cre-field">
+                            <label class="cre-label">Escena</label>
+                            <select class="cre-select" @bind="cond.SceneId">
+                                <option value="">-- Seleccionar --</option>
+                                @foreach (var s in _scenes)
+                                {
+                                    <option value="@s.Id">@s.Name</option>
+                                }
+                            </select>
+                        </div>
+                        break;
+
+                    case ConditionKind.ControlElement:
+                        <div class="cre-row">
+                            <div class="cre-field">
+                                <label class="cre-label">Elemento</label>
+                                <select class="cre-select" value="@cond.ElementId"
+                                        @onchange="e => OnConditionElementSelected(cond, e)">
+                                    <option value="">-- Seleccionar --</option>
+                                    @foreach (var el in _elements)
+                                    {
+                                        <option value="@el.Id">@el.Name</option>
+                                    }
+                                </select>
+                            </div>
+                            @if (!string.IsNullOrEmpty(cond.ElementId))
+                            {
+                                var condEl = _elements.FirstOrDefault(e => e.Id.ToString() == cond.ElementId);
+                                var condBindings = condEl?.Bindings ?? new();
+                                <div class="cre-field">
+                                    <label class="cre-label">Propiedad</label>
+                                    <select class="cre-select" value="@cond.ElementProp"
+                                            @onchange="e => OnConditionPropSelected(cond, e)">
+                                        <option value="">-- Seleccionar --</option>
+                                        @foreach (var b in condBindings)
+                                        {
+                                            <option value="@b.PropertyName">@(string.IsNullOrEmpty(b.Label) ? b.PropertyName : b.Label)</option>
+                                        }
+                                    </select>
+                                </div>
+                            }
+                        </div>
+                        @if (!string.IsNullOrEmpty(cond.ElementId) && !string.IsNullOrEmpty(cond.ElementProp))
+                        {
+                            var condEl2 = _elements.FirstOrDefault(e => e.Id.ToString() == cond.ElementId);
+                            var condBinding = condEl2?.Bindings?.FirstOrDefault(b => b.PropertyName == cond.ElementProp);
+                            var condOpts = condBinding != null ? GetBindingOptions(condBinding) : new();
+                            <div class="cre-row">
+                                <div class="cre-field cre-field--sm">
+                                    <label class="cre-label">Operador</label>
+                                    <select class="cre-select" @bind="cond.ElementOp">
+                                        <option value="==">==</option>
+                                        <option value="!=">!=</option>
+                                        <option value=">">&gt;</option>
+                                        <option value=">=">&gt;=</option>
+                                        <option value="<">&lt;</option>
+                                        <option value="<=">&lt;=</option>
+                                    </select>
+                                </div>
+                                <div class="cre-field">
+                                    <label class="cre-label">Valor</label>
+                                    @if (condOpts.Count > 0)
+                                    {
+                                        <select class="cre-select" @bind="cond.ElementValue">
+                                            <option value="">-- Valor --</option>
+                                            @foreach (var opt in condOpts)
+                                            {
+                                                <option value="@opt">@opt</option>
+                                            }
+                                        </select>
+                                    }
+                                    else if (condBinding?.Type == "binary")
+                                    {
+                                        var onVal  = !string.IsNullOrEmpty(condBinding.StateValueOn)  ? condBinding.StateValueOn  : "ON";
+                                        var offVal = !string.IsNullOrEmpty(condBinding.StateValueOff) ? condBinding.StateValueOff : "OFF";
+                                        <select class="cre-select" @bind="cond.ElementValue">
+                                            <option value="@onVal">@onVal</option>
+                                            <option value="@offVal">@offVal</option>
+                                        </select>
+                                    }
+                                    else if (condBinding?.Type == "numeric")
+                                    {
+                                        <input type="number" class="cre-input"
+                                               min="@(condBinding.MinValue.HasValue ? condBinding.MinValue.Value.ToString() : null)"
+                                               max="@(condBinding.MaxValue.HasValue ? condBinding.MaxValue.Value.ToString() : null)"
+                                               @bind="cond.ElementValue" />
+                                    }
+                                    else
+                                    {
+                                        <input type="text" class="cre-input" @bind="cond.ElementValue" />
+                                    }
+                                </div>
+                            </div>
+                        }
+                        break;
+                }
+            </div>
+        }
+
+        <button type="button" class="cre-btn-add" @onclick="AddCondition">+ Añadir condición</button>
+    </div>
+
+    <!-- ══════════ ACCIONES ══════════ -->
+    <div class="cre-section">
+        <div class="cre-section-title">🎯 Acciones</div>
+
+        @for (int i = 0; i < _actions.Count; i++)
+        {
+            var idx = i;
+            var act = _actions[idx];
+
+            <div class="cre-card">
+                <div class="cre-card-header">
+                    <select class="cre-select cre-select--inline" @bind="act.Kind">
+                        <option value="@ActionKind.Alert">🚨 Alerta</option>
+                        <option value="@ActionKind.ControlElement">🏠 Controlar elemento</option>
+                        <option value="@ActionKind.ControlDevice">🔌 Controlar dispositivo</option>
+                        <option value="@ActionKind.ChangeScene">🎬 Cambiar escena</option>
+                    </select>
+                    <button type="button" class="cre-btn-remove" @onclick="() => RemoveAction(idx)">✕</button>
+                </div>
+
+                @switch (act.Kind)
+                {
+                    case ActionKind.Alert:
+                        <div class="cre-field">
+                            <label class="cre-label">Título</label>
+                            <input type="text" class="cre-input" @bind="act.NotifTitle" placeholder="Título…" />
+                        </div>
+                        <div class="cre-field">
+                            <label class="cre-label">Mensaje</label>
+                            <textarea class="cre-input" rows="2" @bind="act.NotifMessage" placeholder="Mensaje…"></textarea>
+                        </div>
+                        break;
+
+                    case ActionKind.ControlElement:
+                        <div class="cre-field">
+                            <label class="cre-label">Elemento</label>
+                            <select class="cre-select" value="@act.ElementId"
+                                    @onchange="e => OnActionElementSelected(act, e)">
+                                <option value="">-- Seleccionar --</option>
+                                @foreach (var el in _elements)
+                                {
+                                    <option value="@el.Id">@el.Name</option>
+                                }
+                            </select>
+                        </div>
+                        @if (!string.IsNullOrEmpty(act.ElementId))
+                        {
+                            var ceEl       = GetActionElement(act);
+                            var ceBindings = ceEl?.Bindings ?? new();
+                            var ceMacros   = ceEl?.Macros   ?? new();
+                            if (ceBindings.Count == 0 && ceMacros.Count == 0)
+                            {
+                                <div class="cre-hint" style="padding:4px 0;">Este elemento no tiene propiedades ni macros configuradas.</div>
+                            }
+                            else
+                            {
+                                <div class="cre-row">
+                                    @if (ceBindings.Count > 0)
+                                    {
+                                        <div class="cre-field">
+                                            <label class="cre-label">Propiedad</label>
+                                            <select class="cre-select" value="@act.Property"
+                                                    @onchange="e => OnActionPropertySelected(act, e)">
+                                                <option value="">-- Seleccionar --</option>
+                                                @foreach (var b in ceBindings)
+                                                {
+                                                    <option value="@b.PropertyName">@(string.IsNullOrEmpty(b.Label) ? b.PropertyName : b.Label)</option>
+                                                }
+                                            </select>
+                                        </div>
+                                    }
+                                    @if (ceMacros.Count > 0)
+                                    {
+                                        <div class="cre-field">
+                                            <label class="cre-label">Macro</label>
+                                            <select class="cre-select" value="@act.MacroId"
+                                                    @onchange="e => OnActionMacroSelected(act, e)">
+                                                <option value="">-- Seleccionar --</option>
+                                                @foreach (var m in ceMacros)
+                                                {
+                                                    <option value="@m.Id">@m.Name</option>
+                                                }
+                                            </select>
+                                        </div>
+                                    }
+                                </div>
+                                @if (!string.IsNullOrEmpty(act.Property) && string.IsNullOrEmpty(act.MacroId))
+                                {
+                                    var selBinding = ceBindings.FirstOrDefault(b => b.PropertyName == act.Property);
+                                    var opts = selBinding != null ? GetBindingOptions(selBinding) : new();
+                                    <div class="cre-field">
+                                        <label class="cre-label">Valor</label>
+                                        @if (opts.Count > 0)
+                                        {
+                                            var enumOpts = opts.Where(o => o != "any").ToList();
+                                            <div class="cre-value-options">
+                                                @foreach (var opt in enumOpts)
+                                                {
+                                                    <button type="button"
+                                                            class="cre-value-btn @(act.Value == opt ? "active" : "")"
+                                                            @onclick="() => { act.Value = opt; StateHasChanged(); }">
+                                                        @opt
+                                                    </button>
+                                                }
+                                            </div>
+                                        }
+                                        else if (selBinding?.Type == "binary")
+                                        {
+                                            // Fallback: nunca debe llegar aquí si la API devuelve ValuesJson correcto
+                                            // pero por si acaso, usamos ON/OFF como valores estándar Z2M
+                                            var onVal  = "ON";
+                                            var offVal = "OFF";
+                                            <div class="cre-value-options">
+                                                <button type="button"
+                                                        class="cre-value-btn @(act.Value == onVal ? "active" : "")"
+                                                        @onclick="() => { act.Value = onVal; StateHasChanged(); }">
+                                                    @onVal
+                                                </button>
+                                                <button type="button"
+                                                        class="cre-value-btn @(act.Value == offVal ? "active" : "")"
+                                                        @onclick="() => { act.Value = offVal; StateHasChanged(); }">
+                                                    @offVal
+                                                </button>
+                                            </div>
+                                        }
+                                        else if (selBinding?.Type == "numeric")
+                                        {
+                                            <input type="number" class="cre-input"
+                                                   min="@(selBinding.MinValue.HasValue ? selBinding.MinValue.Value.ToString() : null)"
+                                                   max="@(selBinding.MaxValue.HasValue ? selBinding.MaxValue.Value.ToString() : null)"
+                                                   @bind="act.Value" />
+                                        }
+                                        else
+                                        {
+                                            <input type="text" class="cre-input" @bind="act.Value" />
+                                        }
+                                    </div>
+                                }
+                            }
+                        }
+                        break;
+
+                    case ActionKind.ControlDevice:
+                        <div class="cre-row">
+                            <div class="cre-field">
+                                <label class="cre-label">Dispositivo</label>
+                                <select class="cre-select" @bind="act.DeviceId" @bind:after="StateHasChanged">
+                                    <option value="">-- Seleccionar --</option>
+                                    @foreach (var d in _devices)
+                                    {
+                                        <option value="@d.IeeeAddress">@d.FriendlyName</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="cre-field">
+                                <label class="cre-label">Propiedad</label>
+                                @{
+                                    var actDevEvents = DeviceEventCatalog.ForDevice(
+                                        _devices.FirstOrDefault(d => d.IeeeAddress == act.DeviceId)?.FriendlyName, null);
+                                }
+                                <select class="cre-select" @bind="act.Property">
+                                    <option value="">-- Seleccionar --</option>
+                                    @foreach (var ev in actDevEvents)
+                                    {
+                                        <option value="@ev.Id">@ev.DisplayName</option>
+                                    }
+                                </select>
+                            </div>
+                        </div>
+                        <div class="cre-field">
+                            <label class="cre-label">Valor</label>
+                            @{
+                                var actDevProp = DeviceEventCatalog.ForDevice(
+                                    _devices.FirstOrDefault(d => d.IeeeAddress == act.DeviceId)?.FriendlyName, null)
+                                    .FirstOrDefault(e => e.Id == act.Property);
+                            }
+                            @if (actDevProp?.ValueType == DeviceEventValueType.Boolean && actDevProp.BoolOptions.Count > 0)
+                            {
+                                var actionOpts = actDevProp.BoolOptions.Where(o => o != "any").ToList();
+                                <div class="cre-value-options">
+                                    @foreach (var opt in actionOpts)
+                                    {
+                                        <button type="button"
+                                                class="cre-value-btn @(act.Value == opt ? "active" : "")"
+                                                @onclick="() => { act.Value = opt; StateHasChanged(); }">
+                                            @opt
+                                        </button>
+                                    }
+                                </div>
+                            }
+                            else
+                            {
+                                <input type="@(actDevProp?.ValueType == DeviceEventValueType.Numeric ? "number" : "text")"
+                                       class="cre-input" @bind="act.Value" />
+                            }
+                        </div>
+                        break;
+
+                    case ActionKind.ChangeScene:
+                        <div class="cre-field">
+                            <label class="cre-label">Escena</label>
+                            <select class="cre-select" @bind="act.SceneId">
+                                <option value="">-- Seleccionar --</option>
+                                @foreach (var s in _scenes)
+                                {
+                                    <option value="@s.Id">@s.Name</option>
+                                }
+                            </select>
+                        </div>
+                        break;
+                }
+            </div>
+        }
+
+        <button type="button" class="cre-btn-add" @onclick="AddAction">+ Añadir acción</button>
+    </div>
+
+    <!-- Error -->
+    @if (!string.IsNullOrEmpty(_error))
+    {
+        <div class="cre-error">⚠️ @_error</div>
+    }
+
+    <!-- Botones -->
+    <div class="cre-footer">
+        <button type="button" class="btn" @onclick="OnCancel">Cancelar</button>
+        <button type="button" class="btn btn-primary" @onclick="SaveAsync" disabled="@_saving">
+            @(_saving ? "Guardando…" : "💾 Guardar regla")
+        </button>
+    </div>
+
+</div>
+
+@code {
+    [Parameter] public AutomationRuleDto? ExistingRule { get; set; }
+    [Parameter] public EventCallback<AutomationRuleDto> OnSaved { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    private string _name = string.Empty;
+    private Trigger _trigger = new();
+    private List<Condition> _conditions = new();
+    private List<Domotica.Shared.Models.Action> _actions = new();
+    private bool _saving;
+    private string _error = string.Empty;
+
+    // Datos de referencia
+    private List<ZigbeeDeviceInfo> _devices = new();
+    private List<HomeElementDto> _elements = new();
+    private List<SceneDto> _scenes = new();
+
+    // Estado derivado del trigger
+    private List<DeviceEventDef>        _triggerDeviceEvents      = new();
+    private List<HomeElementBindingDto> _triggerElementBindings   = new();
+    private List<string>                _triggerEnumOpts          = new();
+    private bool                        _triggerIsBinary          = false;
+    private bool                        _triggerIsNumeric         = false;
+    private string                      _triggerOnVal             = "ON";
+    private string                      _triggerOffVal            = "OFF";
+    private string?                     _triggerNumMin            = null;
+    private string?                     _triggerNumMax            = null;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Task.WhenAll(LoadDevices(), LoadElements(), LoadScenes());
+
+        if (ExistingRule != null)
+            LoadFromExisting();
+    }
+
+    private async Task LoadDevices()
+    {
+        try
+        {
+            var raw = await Http.GetFromJsonAsync<List<ZigbeeDevice>>("api/zigbee/devices") ?? new();
+            _devices = raw
+                .Where(d => !string.IsNullOrEmpty(d.friendly_name))
+                .Select(d => new ZigbeeDeviceInfo
+                {
+                    FriendlyName = d.friendly_name!,
+                    IeeeAddress  = d.ieee_address,
+                    Kind         = d.type
+                })
+                .ToList();
+        }
+        catch { }
+    }
+
+    private async Task LoadElements()
+    {
+        try { _elements = await Http.GetFromJsonAsync<List<HomeElementDto>>("api/home-elements") ?? new(); }
+        catch { }
+    }
+
+    private async Task LoadScenes()
+    {
+        try { _scenes = await Http.GetFromJsonAsync<List<SceneDto>>("api/scenes") ?? new(); }
+        catch { }
+    }
+
+    private void LoadFromExisting()
+    {
+        if (ExistingRule is null) return;
+        _name = ExistingRule.Name;
+
+        // Intentamos deserializar el JSON de la definición clásica
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(ExistingRule.Condition))
+            {
+                var def = JsonSerializer.Deserialize<RuleDefinition>(ExistingRule.Condition,
+                    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                if (def != null)
+                {
+                    _trigger    = def.Trigger;
+                    _conditions = def.Conditions;
+                    _actions    = def.Actions;
+                    RefreshTriggerDeviceEvents();
+                    RefreshTriggerElementBindings();
+                    return;
+                }
+            }
+        }
+        catch { }
+    }
+
+    // ── Trigger helpers ──────────────────────────────────────────
+
+    private void OnTriggerKindChanged()
+    {
+        _trigger = new Trigger { Kind = _trigger.Kind };
+        _triggerDeviceEvents = new();
+        _triggerElementBindings = new();
+    }
+
+    private void OnTriggerDeviceChanged()
+    {
+        _trigger.Property = string.Empty;
+        _trigger.Value    = string.Empty;
+        RefreshTriggerDeviceEvents();
+    }
+
+    private void OnTriggerPropertyChanged()
+    {
+        _trigger.Value    = string.Empty;
+        _trigger.Operator = "==";
+    }
+
+    private void RefreshTriggerDeviceEvents()
+    {
+        var dev = _devices.FirstOrDefault(d => d.IeeeAddress == _trigger.DeviceId);
+        _triggerDeviceEvents = DeviceEventCatalog.ForDevice(dev?.FriendlyName, dev?.Kind);
+    }
+
+    private void OnTriggerElementChanged()
+    {
+        _trigger.ElementProp  = string.Empty;
+        _trigger.ElementValue = string.Empty;
+        RefreshTriggerElementBindings();
+    }
+
+    private void OnTriggerPropChanged()
+    {
+        _trigger.ElementValue = string.Empty;
+        var b = _triggerElementBindings.FirstOrDefault(x => x.PropertyName == _trigger.ElementProp);
+        var opts = b != null ? GetBindingOptions(b) : new List<string>();
+        _triggerEnumOpts  = opts.Where(o => o != "any").ToList();
+        _triggerIsBinary  = b?.Type == "binary" && _triggerEnumOpts.Count == 0;
+        _triggerIsNumeric = b?.Type == "numeric" && _triggerEnumOpts.Count == 0;
+        _triggerOnVal     = "ON";
+        _triggerOffVal    = "OFF";
+        _triggerNumMin    = b?.MinValue.HasValue == true ? b.MinValue!.Value.ToString() : null;
+        _triggerNumMax    = b?.MaxValue.HasValue == true ? b.MaxValue!.Value.ToString() : null;
+        StateHasChanged();
+    }
+
+    private void RefreshTriggerElementBindings()
+    {
+        var el = _elements.FirstOrDefault(e => e.Id.ToString() == _trigger.ElementId);
+        _triggerElementBindings = el?.Bindings ?? new();
+    }
+
+    // ── Conditions ───────────────────────────────────────────────
+
+    private void AddCondition()    => _conditions.Add(new Condition());
+    private void RemoveCondition(int i) => _conditions.RemoveAt(i);
+
+    private void OnConditionKindChanged(Condition cond)
+    {
+        cond.ElementId    = string.Empty;
+        cond.ElementProp  = string.Empty;
+        cond.ElementOp    = "==";
+        cond.ElementValue = string.Empty;
+        cond.SceneId      = string.Empty;
+        cond.TimeFrom     = string.Empty;
+        cond.TimeTo       = string.Empty;
+        StateHasChanged();
+    }
+
+    private void OnConditionElementSelected(Condition cond, ChangeEventArgs e)
+    {
+        cond.ElementId    = e.Value?.ToString() ?? string.Empty;
+        cond.ElementProp  = string.Empty;
+        cond.ElementValue = string.Empty;
+        StateHasChanged();
+    }
+
+    private void OnConditionPropSelected(Condition cond, ChangeEventArgs e)
+    {
+        cond.ElementProp  = e.Value?.ToString() ?? string.Empty;
+        cond.ElementValue = string.Empty;
+        StateHasChanged();
+    }
+
+    // ── Actions ──────────────────────────────────────────────────
+
+    private void AddAction()            => _actions.Add(new Domotica.Shared.Models.Action());
+    private void RemoveAction(int i)    => _actions.RemoveAt(i);
+
+    private HomeElementDto? GetActionElement(Domotica.Shared.Models.Action act)
+        => _elements.FirstOrDefault(e => e.Id.ToString() == act.ElementId);
+
+    private List<string> GetBindingOptions(HomeElementBindingDto b)
+    {
+        if (string.IsNullOrEmpty(b.ValuesJson)) return new();
+        try
+        {
+            var list = System.Text.Json.JsonSerializer.Deserialize<List<string>>(b.ValuesJson) ?? new();
+            // Descartar valores boolean literales en propiedades binary (son restos incorrectos de la BD)
+            if (b.Type == "binary")
+                list = list.Where(v =>
+                    !v.Equals("true",  StringComparison.OrdinalIgnoreCase) &&
+                    !v.Equals("false", StringComparison.OrdinalIgnoreCase)).ToList();
+            return list;
+        }
+        catch { return new(); }
+    }
+
+    private void OnActionElementSelected(Domotica.Shared.Models.Action act, ChangeEventArgs e)
+    {
+        act.ElementId = e.Value?.ToString() ?? string.Empty;
+        act.MacroId   = string.Empty;
+        act.Property  = string.Empty;
+        act.Value     = string.Empty;
+        StateHasChanged();
+    }
+
+    private void OnActionPropertySelected(Domotica.Shared.Models.Action act, ChangeEventArgs e)
+    {
+        act.MacroId  = string.Empty;
+        act.Property = e.Value?.ToString() ?? string.Empty;
+        act.Value    = string.Empty;
+        StateHasChanged();
+    }
+
+    private void OnActionMacroSelected(Domotica.Shared.Models.Action act, ChangeEventArgs e)
+    {
+        act.Property = string.Empty;
+        act.Value    = string.Empty;
+        act.MacroId  = e.Value?.ToString() ?? string.Empty;
+        StateHasChanged();
+    }
+
+    // ── Save ─────────────────────────────────────────────────────
+
+    private async Task SaveAsync()
+    {
+        _error = string.Empty;
+
+        if (string.IsNullOrWhiteSpace(_name))      { _error = "El nombre es obligatorio."; return; }
+        if (_actions.Count == 0)                    { _error = "Añade al menos una acción."; return; }
+
+        var def = new RuleDefinition
+        {
+            Trigger    = _trigger,
+            Conditions = _conditions,
+            Actions    = _actions
+        };
+
+        var opts = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+        var json = JsonSerializer.Serialize(def, opts);
+
+        var dto = new AutomationRuleDto
+        {
+            Id        = ExistingRule?.Id ?? Guid.Empty,
+            Name      = _name,
+            Condition = json,   // guardamos la definición completa en Condition
+            Action    = string.Empty,
+            Enabled   = true
+        };
+
+        _saving = true;
+        try
+        {
+            HttpResponseMessage resp;
+            if (ExistingRule == null || ExistingRule.Id == Guid.Empty)
+                resp = await Http.PostAsJsonAsync("api/rules", dto);
+            else
+                resp = await Http.PutAsJsonAsync($"api/rules/{dto.Id}", dto);
+
+            if (!resp.IsSuccessStatusCode)
+            {
+                _error = $"Error al guardar ({(int)resp.StatusCode}).";
+                return;
+            }
+
+            var saved = await resp.Content.ReadFromJsonAsync<AutomationRuleDto>();
+            await OnSaved.InvokeAsync(saved);
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

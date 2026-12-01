@@ -1,0 +1,232 @@
+@page "/admin/rules"
+@using Domotica.Frontend.Components
+@using Domotica.Shared
+@using Domotica.Shared.Models
+@using System.ComponentModel.DataAnnotations
+@inject HttpClient Http
+@inject ILogger<AdminRules> Logger
+
+<div class="shell">
+
+    <NavToggle />
+
+    <div class="page-header">
+        <div style="max-width:1200px; margin:0 auto;">
+            <h1>Panel de Administración</h1>
+        </div>
+        <div style="max-width:1200px; margin:0 auto;">
+            <div class="page-header-tabs">
+                <a href="/admin/devices"       class="page-header-tab">🔧 Dispositivos</a>
+                <a href="/admin/home-elements" class="page-header-tab">🏠 Elementos</a>
+                <a href="/admin/cameras"       class="page-header-tab">📹 Cámaras</a>
+                <a href="/admin/scenes"        class="page-header-tab">🎬 Escenas</a>
+                <a href="/admin/rules"         class="page-header-tab active">⚙️ Reglas</a>
+            </div>
+        </div>
+    </div>
+
+    <main
+        <div style="display: grid; grid-template-columns: 300px 1fr; gap: 24px;">
+
+            <!-- LISTADO DE REGLAS -->
+            <section style="background:white; border-radius:12px; padding:24px; box-shadow:0 2px 8px rgba(0,0,0,0.1); height: fit-content;">
+                <h2 style="margin:0 0 20px 0; font-size:20px; font-weight:600; display:flex; align-items:center; gap:8px;">
+                    ⚙️ Reglas
+                </h2>
+
+                <button class="btn btn-primary" 
+                        @onclick="() => StartNewRule()"
+                        style="width: 100%; margin-bottom: 8px; padding: 10px; font-size: 14px;">
+                    ➕ Nueva Regla
+                </button>
+
+                @if (_loading)
+                {
+                    <div style="text-align:center; padding:32px;">
+                        <p>Cargando reglas...</p>
+                    </div>
+                }
+                else if (_rules.Count == 0)
+                {
+                    <div style="padding:20px; background:#f5f5f5; border-radius:8px; text-align:center; color:#999;">
+                        No hay reglas configuradas
+                    </div>
+                }
+                else
+                {
+                    <div style="display:flex; flex-direction:column; gap:8px;">
+                        @foreach (var rule in _rules)
+                        {
+                            <div style="padding:12px; background:@(rule.Id == _selectedRule?.Id ? "#e3f2fd" : "#f9f9f9"); border:1px solid @(rule.Id == _selectedRule?.Id ? "#2196F3" : "#e0e0e0"); border-radius:8px; cursor:pointer; transition: all 0.2s ease;"
+                                 @onclick="() => SelectRule(rule)"
+                                 onmouseover="this.style.background='#f0f0f0'"
+                                 onmouseout="@($"this.style.background='{(rule.Id == _selectedRule?.Id ? "#e3f2fd" : "#f9f9f9")}'")">
+
+                                <div style="display:flex; justify-content:space-between; align-items:start;">
+                                    <div style="flex: 1;">
+                                        <h4 style="margin:0 0 4px 0; font-size:14px; font-weight:600;">@rule.Name</h4>
+                                        <p style="margin:0; font-size:11px; color:#999;">
+                                            @(rule.Enabled ? "✅ Habilitada" : "❌ Deshabilitada")
+                                        </p>
+                                    </div>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+            </section>
+
+            <!-- EDITOR DE REGLAS -->
+            <section>
+                @if (_isCreatingRule)
+                {
+                    <RuleEditor ExistingRule="@_selectedRule"
+                                       OnSaved="OnRuleSaved"
+                                       OnCancel="CancelEdit" />
+                }
+                else if (_selectedRule != null)
+                {
+                    <div style="background:white; border-radius:12px; padding:24px; box-shadow:0 2px 8px rgba(0,0,0,0.1); margin-bottom: 16px;">
+                        <div style="display: flex; justify-content: space-between; align-items: start; margin-bottom: 20px;">
+                            <div>
+                                <h2 style="margin:0 0 8px 0; font-size:24px; font-weight:600;">@_selectedRule.Name</h2>
+                                <p style="margin:0; color:#666; font-size:14px;">
+                                    @(_selectedRule.Enabled ? "✅ Habilitada" : "❌ Deshabilitada")
+                                </p>
+                            </div>
+                            <div style="display: flex; gap: 8px;">
+                                <button class="btn btn-sm btn-primary" 
+                                        @onclick="() => EditRule(_selectedRule)"
+                                        style="padding: 8px 16px; font-size: 12px;">
+                                    ✏️ Editar
+                                </button>
+                                <button class="btn btn-sm btn-danger" 
+                                        @onclick="async () => await DeleteRule(_selectedRule.Id)"
+                                        style="padding: 8px 16px; font-size: 12px;">
+                                    🗑️ Eliminar
+                                </button>
+                            </div>
+                        </div>
+
+                        @{ var parsedDef = TryParseRule(_selectedRule); }
+
+                        @if (parsedDef != null)
+                        {
+                            <RuleDefinitionSummary Definition="parsedDef" />
+                        }
+                        else
+                        {
+                            <div style="background:#f5f5f5; padding:16px; border-radius:8px;">
+                                <h3 style="margin:0 0 12px 0; font-size:14px; font-weight:600;">Definición</h3>
+                                <pre style="margin:0; font-size:11px; color:#333; white-space:pre-wrap; word-break:break-all;">@_selectedRule.Condition</pre>
+                            </div>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <div style="background:white; border-radius:12px; padding:32px; box-shadow:0 2px 8px rgba(0,0,0,0.1); text-align:center; color:#999;">
+                        <p style="font-size: 16px; margin: 0;">Selecciona una regla para ver detalles</p>
+                    </div>
+                }
+            </section>
+
+        </div>
+    </main>
+
+</div>
+
+@code {
+    private List<AutomationRuleDto> _rules = new();
+    private AutomationRuleDto? _selectedRule = null;
+    private bool _loading = true;
+    private bool _isCreatingRule = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadRules();
+    }
+
+    private async Task LoadRules()
+    {
+        try
+        {
+            _loading = true;
+            _rules = await Http.GetFromJsonAsync<List<AutomationRuleDto>>("api/rules") ?? new();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Error cargando reglas");
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void SelectRule(AutomationRuleDto rule)
+    {
+        _selectedRule = rule;
+        _isCreatingRule = false;
+    }
+
+    private void StartNewRule()
+    {
+        _selectedRule = null;
+        _isCreatingRule = true;
+    }
+
+    private void EditRule(AutomationRuleDto rule)
+    {
+        _selectedRule = rule;
+        _isCreatingRule = true;
+    }
+
+    private static RuleDefinition? TryParseRule(AutomationRuleDto? rule)
+    {
+        if (rule is null || string.IsNullOrWhiteSpace(rule.Condition)) return null;
+        try
+        {
+            return System.Text.Json.JsonSerializer.Deserialize<RuleDefinition>(
+                rule.Condition,
+                new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        }
+        catch { return null; }
+    }
+
+    private void CancelEdit()
+    {
+        _isCreatingRule = false;
+    }
+
+    private async Task OnRuleSaved(AutomationRuleDto rule)
+    {
+        _isCreatingRule = false;
+        await LoadRules();
+        _selectedRule = _rules.FirstOrDefault(r => r.Id == rule.Id);
+    }
+
+    private async Task DeleteRule(Guid id)
+    {
+        if (!await JSRuntime.InvokeAsync<bool>("confirm", "¿Estás seguro de que deseas eliminar esta regla?"))
+            return;
+
+        try
+        {
+            var response = await Http.DeleteAsync($"api/rules/{id}");
+            if (response.IsSuccessStatusCode)
+            {
+                _selectedRule = null;
+                _isCreatingRule = false;
+                await LoadRules();
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Error eliminando regla");
+        }
+    }
+
+    @inject IJSRuntime JSRuntime;
+}
+

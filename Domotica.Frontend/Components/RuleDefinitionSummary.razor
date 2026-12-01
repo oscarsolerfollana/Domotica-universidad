@@ -1,0 +1,68 @@
+@using Domotica.Shared.Models
+
+<div class="rule-summary">
+
+    <!-- Trigger -->
+    <div class="rule-summary-block">
+        <div class="rule-summary-label">⚡ Trigger</div>
+        <div class="rule-summary-value">@TriggerText(Definition.Trigger)</div>
+    </div>
+
+    <!-- Condiciones -->
+    @if (Definition.Conditions.Count > 0)
+    {
+        <div class="rule-summary-block">
+            <div class="rule-summary-label">🔍 Condiciones</div>
+            @for (int i = 0; i < Definition.Conditions.Count; i++)
+            {
+                var idx = i;
+                @if (idx > 0) { <div class="cre-and-label">AND</div> }
+                <div class="rule-summary-value">@ConditionText(Definition.Conditions[idx])</div>
+            }
+        </div>
+    }
+
+    <!-- Acciones -->
+    @if (Definition.Actions.Count > 0)
+    {
+        <div class="rule-summary-block">
+            <div class="rule-summary-label">🎯 Acciones</div>
+            @foreach (var act in Definition.Actions)
+            {
+                <div class="rule-summary-value">@ActionText(act)</div>
+            }
+        </div>
+    }
+
+</div>
+
+@code {
+    [Parameter, EditorRequired] public RuleDefinition Definition { get; set; } = new();
+
+    private static string TriggerText(Trigger t) => t.Kind switch
+    {
+        TriggerKind.DeviceEvent  => $"🔌 Dispositivo: {t.DeviceId} · {t.Property} {t.Operator} {t.Value}",
+        TriggerKind.ElementEvent => $"🏠 Elemento: {t.ElementId} · {t.ElementProp} {t.ElementOp} {t.ElementValue}",
+        TriggerKind.TimeSchedule => $"🕐 Cron: {t.Cron}",
+        TriggerKind.SceneChanged => $"🎬 Cambio de escena: {(string.IsNullOrEmpty(t.SceneId) ? "cualquiera" : t.SceneId)}",
+        _ => "—"
+    };
+
+    private static string ConditionText(Condition c) => c.Kind switch
+    {
+        ConditionKind.TimeRange => $"🕐 Entre {c.TimeFrom} y {c.TimeTo}",
+        ConditionKind.Scene     => $"🎬 Escena activa: {c.SceneId}",
+        _ => "—"
+    };
+
+    private static string ActionText(Domotica.Shared.Models.Action a) => a.Kind switch
+    {
+        ActionKind.Alert         => $"🚨 Alerta [{a.AlertSeverity}]: {a.NotifTitle} — {a.NotifMessage}",
+        ActionKind.ControlElement=> string.IsNullOrEmpty(a.MacroId)
+            ? $"🏠 Elemento {a.ElementId} · {a.Property} = {a.Value}"
+            : $"🏠 Elemento {a.ElementId} → macro {a.MacroId}",
+        ActionKind.ControlDevice => $"🔌 Dispositivo {a.DeviceId} · {a.Property} = {a.Value}",
+        ActionKind.ChangeScene   => $"🎬 Cambiar escena a {a.SceneId}",
+        _ => "—"
+    };
+}

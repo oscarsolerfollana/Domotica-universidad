@@ -1,0 +1,359 @@
+@page "/admin/cameras"
+@using Domotica.Frontend.Components
+@using Domotica.Shared.Models
+@using System.ComponentModel.DataAnnotations
+@inject HttpClient Http
+@inject ILogger<AdminCameras> Logger
+
+<div class="shell">
+    <NavToggle />
+
+    <div class="page-header">
+        <div style="max-width:1200px; margin:0 auto;">
+            <h1>Panel de Administración</h1>
+        </div>
+        <div style="max-width:1200px; margin:0 auto;">
+            <div class="page-header-tabs">
+                <a href="/admin/devices"       class="page-header-tab">🔧 Dispositivos</a>
+                <a href="/admin/home-elements" class="page-header-tab">🏠 Elementos</a>
+                <a href="/admin/cameras"       class="page-header-tab active">📹 Cámaras</a>
+                <a href="/admin/scenes"        class="page-header-tab">🎬 Escenas</a>
+                <a href="/admin/rules"         class="page-header-tab">⚙️ Reglas</a>
+            </div>
+        </div>
+    </div>
+
+    <main style="max-width:1200px; margin:0 auto; padding:0 24px 32px;">
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 24px;">
+
+            <!-- LISTADO DE CÁMARAS -->
+            <section style="background:white; border-radius:12px; padding:24px; box-shadow:0 2px 8px rgba(0,0,0,0.1);">
+                <h2 style="margin:0 0 20px 0; font-size:20px; font-weight:600; display:flex; align-items:center; gap:8px;">
+                    📹 Cámaras Configuradas
+                </h2>
+
+                @if (_loading)
+                {
+                    <div style="text-align:center; padding:32px;">
+                        <p>Cargando cámaras...</p>
+                    </div>
+                }
+                else if (_cameras.Count == 0)
+                {
+                    <div style="padding:20px; background:#f5f5f5; border-radius:8px; text-align:center; color:#999;">
+                        No hay cámaras configuradas
+                    </div>
+                }
+                else
+                {
+                    <div style="display:flex; flex-direction:column; gap:12px;">
+                        @foreach (var camera in _cameras)
+                        {
+                            <div style="padding:16px; background:#f9f9f9; border:1px solid #e0e0e0; border-radius:8px; cursor:pointer;"
+                                 @onclick="() => SelectCamera(camera)"
+                                 style:background="@(camera.Id == _selectedCamera?.Id ? "#e3f2fd" : "#f9f9f9")"
+                                 style:border-left="@(camera.Id == _selectedCamera?.Id ? "4px solid #2196F3" : "1px solid #e0e0e0")">
+
+                                <div style="display:flex; justify-content:space-between; align-items:start;">
+                                    <div>
+                                        <h3 style="margin:0 0 8px 0; font-size:16px; font-weight:600;">@camera.Name</h3>
+                                        <p style="margin:0 0 4px 0; font-size:14px; color:#666;">
+                                            🌐 @camera.Host:@camera.Port
+                                        </p>
+                                        <p style="margin:0; font-size:12px; color:#999;">
+                                            Usuario: @camera.Username
+                                        </p>
+                                    </div>
+                                    <div style="display:flex; gap:8px;">
+                                        <button class="btn btn-sm btn-danger" 
+                                                @onclick="async (e) => await DeleteCamera(camera.Id)"
+                                                style="padding:6px 12px; font-size:12px;">
+                                            🗑️ Eliminar
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div style="margin-top:10px; font-size:11px; color:#999;">
+                                    ID: @camera.Id.ToString().Substring(0, 8)...
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+            </section>
+
+            <!-- FORMULARIO PARA AGREGAR/EDITAR -->
+            <section style="background:white; border-radius:12px; padding:24px; box-shadow:0 2px 8px rgba(0,0,0,0.1);">
+                <h2 style="margin:0 0 20px 0; font-size:20px; font-weight:600;">
+                    @(_selectedCamera == null ? "➕ Nueva Cámara" : "✏️ Editar Cámara")
+                </h2>
+
+                <EditForm Model="_formModel" OnValidSubmit="HandleSubmit" style="display:flex; flex-direction:column; gap:16px;">
+                    <DataAnnotationsValidator />
+
+                    <div>
+                        <label style="display:block; margin-bottom:8px; font-weight:500; font-size:14px;">
+                            Nombre *
+                        </label>
+                        <InputText @bind-Value="_formModel.Name" 
+                                   placeholder="Ej: Cámara Caseta"
+                                   style="width:100%; padding:10px; border:1px solid #ddd; border-radius:6px; font-size:14px;" />
+                        <ValidationMessage For="() => _formModel.Name" style="color:#d32f2f; font-size:12px;" />
+                    </div>
+
+                    <div>
+                        <label style="display:block; margin-bottom:8px; font-weight:500; font-size:14px;">
+                            Host *
+                        </label>
+                        <InputText @bind-Value="_formModel.Host" 
+                                   placeholder="Ej: 192.168.1.100"
+                                   style="width:100%; padding:10px; border:1px solid #ddd; border-radius:6px; font-size:14px;" />
+                        <ValidationMessage For="() => _formModel.Host" style="color:#d32f2f; font-size:12px;" />
+                    </div>
+
+                    <div>
+                        <label style="display:block; margin-bottom:8px; font-weight:500; font-size:14px;">
+                            Puerto *
+                        </label>
+                        <InputNumber @bind-Value="_formModel.Port" 
+                                     placeholder="Ej: 2020"
+                                     style="width:100%; padding:10px; border:1px solid #ddd; border-radius:6px; font-size:14px;" />
+                        <ValidationMessage For="() => _formModel.Port" style="color:#d32f2f; font-size:12px;" />
+                    </div>
+
+                    <div>
+                        <label style="display:block; margin-bottom:8px; font-weight:500; font-size:14px;">
+                            Usuario *
+                        </label>
+                        <InputText @bind-Value="_formModel.Username" 
+                                   placeholder="Ej: admin"
+                                   style="width:100%; padding:10px; border:1px solid #ddd; border-radius:6px; font-size:14px;" />
+                        <ValidationMessage For="() => _formModel.Username" style="color:#d32f2f; font-size:12px;" />
+                    </div>
+
+                    <div>
+                        <label style="display:block; margin-bottom:8px; font-weight:500; font-size:14px;">
+                            Contraseña *
+                        </label>
+                        <InputText type="password" @bind-Value="_formModel.Password" 
+                                   placeholder="Contraseña"
+                                   style="width:100%; padding:10px; border:1px solid #ddd; border-radius:6px; font-size:14px;" />
+                        <ValidationMessage For="() => _formModel.Password" style="color:#d32f2f; font-size:12px;" />
+                    </div>
+
+                    @if (!string.IsNullOrEmpty(_message))
+                    {
+                        <div style="padding:12px; border-radius:6px; background:@(_isError ? "#ffebee" : "#e8f5e9"); color:@(_isError ? "#d32f2f" : "#388e3c"); font-size:14px;">
+                            @_message
+                        </div>
+                    }
+
+                    <div style="display:flex; gap:12px;">
+                        <button type="submit" class="btn btn-primary" style="flex:1;">
+                            @(_selectedCamera == null ? "➕ Crear Cámara" : "💾 Guardar Cambios")
+                        </button>
+                        @if (_selectedCamera != null)
+                        {
+                            <button type="button" class="btn btn-secondary" @onclick="ClearForm" style="flex:1;">
+                                ❌ Cancelar
+                            </button>
+                        }
+                    </div>
+                </EditForm>
+            </section>
+
+        </div>
+    </main>
+</div>
+
+@code {
+    private List<OnvifCameraDto> _cameras = new();
+    private OnvifCameraDto? _selectedCamera = null;
+    private CameraFormModel _formModel = new();
+    private bool _loading = true;
+    private string _message = "";
+    private bool _isError = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadCameras();
+    }
+
+    private async Task LoadCameras()
+    {
+        try
+        {
+            _loading = true;
+            _cameras = await Http.GetFromJsonAsync<List<OnvifCameraDto>>("api/cameras") ?? new();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Error cargando cámaras");
+            _message = "Error cargando cámaras";
+            _isError = true;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void SelectCamera(OnvifCameraDto camera)
+    {
+        _selectedCamera = camera;
+        _formModel = new CameraFormModel
+        {
+            Name = camera.Name,
+            Host = camera.Host,
+            Port = camera.Port,
+            Username = camera.Username,
+            Password = camera.Password
+        };
+        _message = "";
+    }
+
+    private void ClearForm()
+    {
+        _selectedCamera = null;
+        _formModel = new();
+        _message = "";
+    }
+
+    private async Task HandleSubmit()
+    {
+        try
+        {
+            if (_selectedCamera == null)
+            {
+                // Crear nueva cámara
+                var dto = new OnvifCameraDto
+                {
+                    Name = _formModel.Name,
+                    Host = _formModel.Host,
+                    Port = _formModel.Port,
+                    Username = _formModel.Username,
+                    Password = _formModel.Password
+                };
+
+                var response = await Http.PostAsJsonAsync("api/cameras", dto);
+                if (response.IsSuccessStatusCode)
+                {
+                    _message = "✅ Cámara creada exitosamente";
+                    _isError = false;
+                    _formModel = new();
+                    await LoadCameras();
+                    await ReloadOnvifCameras();
+                }
+                else
+                {
+                    _message = "❌ Error creando la cámara";
+                    _isError = true;
+                }
+            }
+            else
+            {
+                // Actualizar cámara existente
+                var dto = new OnvifCameraDto
+                {
+                    Name = _formModel.Name,
+                    Host = _formModel.Host,
+                    Port = _formModel.Port,
+                    Username = _formModel.Username,
+                    Password = _formModel.Password
+                };
+
+                var response = await Http.PutAsJsonAsync($"api/cameras/{_selectedCamera.Id}", dto);
+                if (response.IsSuccessStatusCode)
+                {
+                    _message = "✅ Cámara actualizada exitosamente";
+                    _isError = false;
+                    ClearForm();
+                    await LoadCameras();
+                    await ReloadOnvifCameras();
+                }
+                else
+                {
+                    _message = "❌ Error actualizando la cámara";
+                    _isError = true;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Error en HandleSubmit");
+            _message = $"❌ Error: {ex.Message}";
+            _isError = true;
+        }
+    }
+
+    private async Task DeleteCamera(Guid id)
+    {
+        if (!await JSRuntime.InvokeAsync<bool>("confirm", "¿Estás seguro de que deseas eliminar esta cámara?"))
+            return;
+
+        try
+        {
+            var response = await Http.DeleteAsync($"api/cameras/{id}");
+            if (response.IsSuccessStatusCode)
+            {
+                _message = "✅ Cámara eliminada exitosamente";
+                _isError = false;
+                if (_selectedCamera?.Id == id)
+                    ClearForm();
+                await LoadCameras();
+                await ReloadOnvifCameras();
+            }
+            else
+            {
+                _message = "❌ Error eliminando la cámara";
+                _isError = true;
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Error eliminando cámara");
+            _message = $"❌ Error: {ex.Message}";
+            _isError = true;
+        }
+    }
+
+    private async Task ReloadOnvifCameras()
+    {
+        try
+        {
+            var response = await Http.PostAsync("api/cameras/reload", null);
+            if (response.IsSuccessStatusCode)
+            {
+                Logger.LogInformation("🔄 Diccionario de cámaras ONVIF recargado correctamente");
+            }
+            else
+            {
+                Logger.LogWarning("⚠️ Error recargando diccionario de cámaras ONVIF");
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Error recargando cámaras ONVIF");
+        }
+    }
+
+    @inject IJSRuntime JSRuntime;
+
+    public class CameraFormModel
+    {
+        [Required(ErrorMessage = "El nombre es requerido")]
+        public string Name { get; set; } = "";
+
+        [Required(ErrorMessage = "El host es requerido")]
+        public string Host { get; set; } = "";
+
+        [Range(1, 65535, ErrorMessage = "El puerto debe estar entre 1 y 65535")]
+        public int Port { get; set; } = 2020;
+
+        [Required(ErrorMessage = "El usuario es requerido")]
+        public string Username { get; set; } = "";
+
+        [Required(ErrorMessage = "La contraseña es requerida")]
+        public string Password { get; set; } = "";
+    }
+}

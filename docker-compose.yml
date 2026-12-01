@@ -1,0 +1,54 @@
+name: domotica
+services:
+  domotica.api:
+    container_name: api
+    build:
+      context: .
+      dockerfile: Domotica.API/Dockerfile
+    ports:
+      - "8080:8080"
+    volumes:
+      - domotica-db:/app/data
+      - ./mediamtx:/app/config   # config compartida con mediamtx para persistencia de paths
+    depends_on:
+      - mediamtx
+    restart: unless-stopped
+
+  domotica.frontend:
+    container_name: frontend
+    build:
+      context: .
+      dockerfile: Domotica.Frontend/Dockerfile
+    ports:
+      - "80:80"
+    depends_on:
+      - domotica.api
+    restart: unless-stopped
+
+  mosquitto:
+    image: eclipse-mosquitto
+    container_name: mosquitto
+    restart: always
+    ports:
+      - "1883:1883"
+      - "9001:9001"
+    volumes:
+      - ./mosquitto/config:/mosquitto/config
+      - ./mosquitto/data:/mosquitto/data
+      - ./mosquitto/log:/mosquitto/log
+
+  mediamtx:
+    image: bluenviron/mediamtx:latest
+    container_name: mediamtx
+    restart: unless-stopped
+    ports:
+      - "8554:8554"     # RTSP
+      - "8888:8888"     # HLS
+      - "8889:8889"     # WebRTC
+      - "9997:9997"     # API REST (usada por Domotica.API internamente)
+    volumes:
+      - ./mediamtx:/config
+    command: /config/mediamtx.yml
+
+volumes:
+  domotica-db:

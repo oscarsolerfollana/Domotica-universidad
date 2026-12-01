@@ -1,0 +1,246 @@
+﻿@using System.Globalization
+@using Microsoft.AspNetCore.Components.Web
+@inject IJSRuntime JS
+
+@{
+    var cursorL = (X * 100.0).ToString("F2", CultureInfo.InvariantCulture);
+    var cursorT = ((1.0 - Y) * 100.0).ToString("F2", CultureInfo.InvariantCulture);
+    var xStr    = X.ToString("F4", CultureInfo.InvariantCulture);
+    var yStr    = Y.ToString("F4", CultureInfo.InvariantCulture);
+}
+
+<div class="cie-picker">
+
+    <!-- Diagrama CIE 1931 (canvas pintado por JS) -->
+    <div class="cie-diagram"
+         @ref="_diagramRef"
+         @onpointerdown="StartDrag"
+         @onpointermove="MoveDrag"
+         @onpointerup="EndDrag"
+         @onpointerleave="EndDrag">
+
+        <canvas id="mycolor-cie-canvas" width="400" height="400"
+                style="width:100%; height:100%; display:block;"></canvas>
+
+        <div class="cie-cursor"
+             style="left:@(cursorL)%; top:@(cursorT)%; background:@PreviewColor;">
+        </div>
+    </div>
+
+    <!-- Controles -->
+    <div class="cie-controls">
+
+        <div class="row">
+            <label>X</label>
+            <input type="range"
+                   min="0.001" max="1.0" step="0.0001"
+                   value="@xStr"
+                   @oninput="OnXChanged" />
+            <input type="number"
+                   min="0.001" max="1.0" step="0.0001"
+                   value="@xStr"
+                   @oninput="OnXChanged"
+                   style="width:80px;" />
+        </div>
+
+        <div class="row">
+            <label>Y</label>
+            <input type="range"
+                   min="0.001" max="1.0" step="0.0001"
+                   value="@yStr"
+                   @oninput="OnYChanged" />
+            <input type="number"
+                   min="0.001" max="1.0" step="0.0001"
+                   value="@yStr"
+                   @oninput="OnYChanged"
+                   style="width:80px;" />
+        </div>
+
+    </div>
+
+    <!-- Preview -->
+    <div class="preview-row">
+        <div class="preview" style="background:@PreviewColor;"></div>
+        <div class="values">x=@xStr&nbsp;&nbsp;y=@yStr</div>
+    </div>
+
+    <!-- Botón -->
+    <div style="padding-top:12px; border-top:1px solid #eee;">
+        <button type="button" class="btn btn-primary"
+                style="width:100%; padding:8px; font-weight:600;"
+                @onclick="SendColor">
+            ✓ Usar
+        </button>
+    </div>
+
+</div>
+
+@code {
+
+    [Parameter] public double X { get; set; } = 0.3127;
+    [Parameter] public EventCallback<double> XChanged { get; set; }
+    [Parameter] public double Y { get; set; } = 0.3290;
+    [Parameter] public EventCallback<double> YChanged { get; set; }
+    [Parameter] public EventCallback<(double X, double Y)> ValueChanged { get; set; }
+
+    private bool _dragging;
+    private bool _canvasPainted;
+    private ElementReference _diagramRef;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_canvasPainted)
+        {
+            _canvasPainted = true;
+            await JS.InvokeVoidAsync("ciePaintDiagram", "mycolor-cie-canvas");
+        }
+    }
+
+    private async Task OnXChanged(ChangeEventArgs e)
+    {
+        var raw = e.Value?.ToString()?.Replace(',', '.') ?? "";
+        if (!double.TryParse(raw, NumberStyles.Any, CultureInfo.InvariantCulture, out var v)) return;
+        X = Math.Round(Math.Clamp(v, 0.001, 1.0), 4);
+        StateHasChanged();
+    }
+
+    private async Task OnYChanged(ChangeEventArgs e)
+    {
+        var raw = e.Value?.ToString()?.Replace(',', '.') ?? "";
+        if (!double.TryParse(raw, NumberStyles.Any, CultureInfo.InvariantCulture, out var v)) return;
+        Y = Math.Round(Math.Clamp(v, 0.001, 1.0), 4);
+        StateHasChanged();
+    }
+
+    private async Task SendColor()
+    {
+        await ValueChanged.InvokeAsync((X, Y));
+    }
+
+    private async Task StartDrag(PointerEventArgs e) { _dragging = true;  await UpdateFromPointer(e); }
+    private async Task MoveDrag(PointerEventArgs e)  { if (_dragging) await UpdateFromPointer(e); }
+    private Task      EndDrag  (PointerEventArgs e)  { _dragging = false; return Task.CompletedTask; }
+
+    private async Task UpdateFromPointer(PointerEventArgs e)
+    {
+        // Obtener coordenadas relativas al elemento via JS (igual que el palette picker)
+        var rect = await JS.InvokeAsync<DRect>("cieDiagramGetOffset", _diagramRef, e.ClientX, e.ClientY);
+        // El canvas representa x:[0,0.8] y:[0,0.9] con y invertida (arriba=0.9)
+        X = Math.Round(Math.Clamp(rect.X / rect.W, 0.001, 1.0), 4);
+        Y = Math.Round(Math.Clamp(1.0 - rect.Y / rect.H, 0.001, 1.0), 4);
+        StateHasChanged();
+    }
+
+    private record DRect(double X, double Y, double W, double H);
+
+    private static bool TryParse(ChangeEventArgs e, out double value) =>
+        double.TryParse(
+            e.Value?.ToString()?.Replace(',', '.'),
+            NumberStyles.Any, CultureInfo.InvariantCulture, out value);
+
+    private string PreviewColor => XYToRgb(X, Y);
+
+    private static string XYToRgb(double x, double y)
+    {
+        if (y < 0.0001) return "#000000";
+
+        const double Yi = 1.0;
+        double Xi = (Yi / y) * x;
+        double Zi = (Yi / y) * (1.0 - x - y);
+
+        // XYZ → sRGB lineal (D65) — IEC 61966-2-1
+        double r =  3.2404542 * Xi - 1.5371385 * Yi - 0.4985314 * Zi;
+        double g = -0.9692660 * Xi + 1.8760108 * Yi + 0.0415560 * Zi;
+        double b =  0.0556434 * Xi - 0.2040259 * Yi + 1.0572252 * Zi;
+
+        // Normalizar canales fuera del gamut sRGB (preserva la cromaticidad)
+        double maxC = Math.Max(r, Math.Max(g, b));
+        if (maxC > 1.0) { r /= maxC; g /= maxC; b /= maxC; }
+
+        // Aplicar gamma solo a valores no negativos
+        r = Gamma(Math.Max(0.0, r));
+        g = Gamma(Math.Max(0.0, g));
+        b = Gamma(Math.Max(0.0, b));
+
+        return $"#{Clamp255(r * 255):X2}{Clamp255(g * 255):X2}{Clamp255(b * 255):X2}";
+    }
+
+    private static double Gamma(double c) =>
+        c <= 0.0031308 ? 12.92 * c : 1.055 * Math.Pow(c, 1.0 / 2.4) - 0.055;
+
+    private static int Clamp255(double v) =>
+        (int)Math.Clamp(Math.Round(v), 0, 255);
+}
+
+<style>
+
+    .cie-picker {
+        width: 100%;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+    }
+
+    .cie-diagram {
+        position: relative;
+        width: 400px;
+        aspect-ratio: 1 / 1;
+        border-radius: 10px;
+        overflow: hidden;
+        border: 1px solid #ccc;
+        cursor: crosshair;
+    }
+
+    .cie-cursor {
+        position: absolute;
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        border: 2px solid white;
+        box-shadow: 0 0 5px rgba(0,0,0,0.8);
+        transform: translate(-50%, -50%);
+        pointer-events: none;
+    }
+
+    .cie-controls {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+    }
+
+    .row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+
+    .row label {
+        width: 20px;
+        font-weight: bold;
+        font-size: 13px;
+    }
+
+    .row input[type=range] {
+        flex: 1;
+    }
+
+    .preview-row {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+    }
+
+    .preview {
+        width: 44px;
+        height: 44px;
+        border-radius: 8px;
+        border: 1px solid #ccc;
+        flex-shrink: 0;
+    }
+
+    .values {
+        font-family: monospace;
+        font-size: 13px;
+    }
+
+</style>

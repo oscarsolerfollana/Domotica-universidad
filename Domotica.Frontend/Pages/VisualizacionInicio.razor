@@ -1,0 +1,591 @@
+@page "/"
+@page "/visualizacion/inicio"
+@using Domotica.Frontend.Services
+@using Domotica.Frontend.Components
+@using Domotica.Shared.Models
+@inject HttpClient Http
+@inject AlertService Alerts
+@inject SensorStateService Sensors
+@inject DomoticaHubService SensorHub
+@implements IDisposable
+
+<div class="shell">
+    <NavToggle />
+
+    <div class="page-header">
+        <div style="max-width:1200px; margin:0 auto;">
+            <h1>Visualización</h1>
+        </div>
+        <div style="max-width:1200px; margin:0 auto;">
+            <div class="page-header-tabs">
+                <a href="/visualizacion/inicio"       class="page-header-tab active">🏠 Inicio</a>
+            </div>
+        </div>
+    </div>
+
+    <main style="padding: 24px; max-width: 900px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px;">
+
+        <!-- TARJETA TIEMPO -->
+        <div class="card" style="padding: 24px;">
+            <div class="card-title" style="margin-bottom:16px;">🌤️ Tiempo en Alicante</div>
+
+            @if (_loadingWeather)
+            {
+                <div class="muted">Cargando datos meteorológicos…</div>
+            }
+            else if (_weatherError)
+            {
+                <div class="alert alert-warning">No se pudieron obtener los datos del tiempo.</div>
+            }
+            else
+            {
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 16px;">
+                    <div class="weather-stat">
+                        <div class="weather-stat-icon">🌡️</div>
+                        <div class="weather-stat-label">Temperatura</div>
+                        <div class="weather-stat-value">@_temperature°C</div>
+                    </div>
+                    <div class="weather-stat">
+                        <div class="weather-stat-icon">💧</div>
+                        <div class="weather-stat-label">Humedad</div>
+                        <div class="weather-stat-value">@_humidity%</div>
+                    </div>
+                    <div class="weather-stat">
+                        <div class="weather-stat-icon">@_weatherIcon</div>
+                        <div class="weather-stat-label">Clima</div>
+                        <div class="weather-stat-value" style="font-size:13px;">@_weatherDescription</div>
+                    </div>
+                    <div class="weather-stat">
+                        <div class="weather-stat-icon">🌬️</div>
+                        <div class="weather-stat-label">Viento</div>
+                        <div class="weather-stat-value">@_windspeed km/h</div>
+                    </div>
+                </div>
+                <div class="muted" style="margin-top:12px; font-size:11px;">
+                    Actualizado: @_lastUpdate?.ToString("HH:mm:ss")
+                </div>
+            }
+        </div>
+
+        <!-- TARJETA LUCES -->
+        <div class="card" style="padding: 24px;">
+            <div class="card-title" style="margin-bottom:16px;">💡 Luces encendidas</div>
+            @if (_loadingElements)
+            {
+                <div class="muted">Cargando elementos…</div>
+            }
+            else
+            {
+                <div style="display:flex; align-items:center; gap:20px; flex-wrap:wrap;">
+                    <div style="font-size:48px; font-weight:800; color:@(_lightsOn > 0 ? "#d97706" : "var(--gray-400)"); line-height:1;">@_lightsOn</div>
+                    <div>
+                        <div style="font-size:14px; color:var(--gray-600);">de @_lightsTotal @(_lightsTotal == 1 ? "luz" : "luces") encendida@(_lightsOn != 1 ? "s" : "")</div>
+                        <div style="margin-top:8px; width:160px; height:8px; background:var(--gray-200); border-radius:4px; overflow:hidden;">
+                            <div style="height:100%; width:@(_lightsTotal > 0 ? (_lightsOn * 100 / _lightsTotal) : 0)%; background:#f59e0b; border-radius:4px; transition:width 0.4s ease;"></div>
+                        </div>
+                    </div>
+                    @if (_lightsOn > 0)
+                    {
+                        <div style="margin-left:auto; display:flex; flex-direction:column; gap:4px;">
+                            @foreach (var name in _lightsOnNames)
+                            {
+                                <div style="font-size:12px; color:#92400e; background:#fffbeb; border:1px solid #fde68a; border-radius:6px; padding:3px 10px;">@name</div>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+
+        <!-- TARJETA SEGURIDAD -->
+        <div class="card" style="padding: 24px;">
+            <div class="card-title" style="margin-bottom:16px;">🔒 Seguridad</div>
+            @if (_loadingElements)
+            {
+                <div class="muted">Cargando elementos…</div>
+            }
+            else
+            {
+                <div style="display:flex; align-items:center; gap:20px; flex-wrap:wrap;">
+                    <div style="font-size:48px; font-weight:800; color:@(_securityOpen > 0 ? "#dc2626" : "var(--gray-400)"); line-height:1;">@_securityOpen</div>
+                    <div>
+                        <div style="font-size:14px; color:var(--gray-600);">de @_securityTotal elemento@(_securityTotal != 1 ? "s" : "") de seguridad abierto@(_securityOpen != 1 ? "s" : "")</div>
+                        <div style="margin-top:8px; width:160px; height:8px; background:var(--gray-200); border-radius:4px; overflow:hidden;">
+                            <div style="height:100%; width:@(_securityTotal > 0 ? (_securityOpen * 100 / _securityTotal) : 0)%; background:#ef4444; border-radius:4px; transition:width 0.4s ease;"></div>
+                        </div>
+                        @if (_securityOpen == 0)
+                        {
+                            <div style="margin-top:8px; font-size:12px; color:var(--success); font-weight:600;">✅ Todo asegurado</div>
+                        }
+                    </div>
+                    @if (_securityOpen > 0)
+                    {
+                        <div style="margin-left:auto; display:flex; flex-direction:column; gap:8px;">
+                            @if (_doorsOpen > 0)
+                            {
+                                <div style="font-size:12px; color:#7c2d12; background:#fed7aa; border:1px solid #fdba74; border-radius:6px; padding:6px 12px;">
+                                    🚪 @_doorsOpen @(_doorsOpen == 1 ? "puerta" : "puertas") abiert@(_doorsOpen == 1 ? "a" : "as")
+                                </div>
+                            }
+                            @if (_windowsOpen > 0)
+                            {
+                                <div style="font-size:12px; color:#7c2d12; background:#fed7aa; border:1px solid #fdba74; border-radius:6px; padding:6px 12px;">
+                                    🪟 @_windowsOpen @(_windowsOpen == 1 ? "ventana" : "ventanas") abiert@(_windowsOpen == 1 ? "a" : "as")
+                                </div>
+                            }
+                            @if (_locksOpen > 0)
+                            {
+                                <div style="font-size:12px; color:#7c2d12; background:#fed7aa; border:1px solid #fdba74; border-radius:6px; padding:6px 12px;">
+                                    🔓 @_locksOpen @(_locksOpen == 1 ? "cerradura" : "cerraduras") abiert@(_locksOpen == 1 ? "a" : "as")
+                                </div>
+                            }
+                            @if (_blindsOpen > 0)
+                            {
+                                <div style="font-size:12px; color:#7c2d12; background:#fed7aa; border:1px solid #fdba74; border-radius:6px; padding:6px 12px;">
+                                    🎚️ @_blindsOpen @(_blindsOpen == 1 ? "persiana" : "persianas") abiert@(_blindsOpen == 1 ? "a" : "as")
+                                </div>
+                            }
+                            <div style="border-top:1px solid rgba(0,0,0,0.1); padding-top:8px; margin-top:4px;">
+                                @foreach (var name in _securityOpenNames)
+                                {
+                                    <div style="font-size:11px; color:#991b1b; background:#fee2e2; border:1px solid #fecaca; border-radius:4px; padding:3px 8px; margin-top:3px;">@name</div>
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+
+
+        <div class="card" style="padding: 24px;">
+            <div class="card-title" style="margin-bottom:16px;">🌡️ Temperaturas</div>
+            @if (_loadingTemperatures)
+            {
+                <div class="muted">Cargando temperaturas…</div>
+            }
+            else
+            {
+                @if (_temperatures.Count == 0)
+                {
+                    <div class="muted">No hay sensores de temperatura configurados.</div>
+                }
+                else
+                {
+                    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 16px;">
+                        @foreach (var (name, temp) in _temperatures)
+                        {
+                            <div style="background: linear-gradient(135deg, #3b82f6 0%, #1e40af 100%); border-radius: 12px; padding: 20px; color: white; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 140px; box-shadow: 0 4px 6px rgba(0,0,0,0.1);">
+                                <div style="font-size: 32px; margin-bottom: 8px;">🌡️</div>
+                                <div style="font-size: 13px; opacity: 0.9; margin-bottom: 8px; text-align: center;">@name</div>
+                                <div style="font-size: 32px; font-weight: 800;">@temp.ToString("F1")°C</div>
+                            </div>
+                        }
+                    </div>
+                }
+            }
+        </div>
+
+        <div class="card" style="padding: 24px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
+                <div class="card-title">🔔 Alertas del sistema</div>
+                @if (Alerts.HasActiveAlerts)
+                {
+                    <button class="btn btn-sm" style="font-size:12px;" @onclick="DismissAllAsync">
+                        Descartar todas
+                    </button>
+                }
+            </div>
+
+            @if (_loadingAlerts)
+            {
+                <div class="muted">Cargando alertas…</div>
+            }
+            else if (!Alerts.HasActiveAlerts)
+            {
+                <div style="display:flex; align-items:center; gap:10px; color: var(--success); font-weight:600;">
+                    <span style="font-size:24px;">✅</span>
+                    <span>No hay alertas activas. Todo funciona correctamente.</span>
+                </div>
+            }
+            else
+            {
+                <div style="display:flex; flex-direction:column; gap:10px;">
+                    @foreach (var alert in Alerts.ActiveAlerts)
+                    {
+                        <div class="alert alert-@SeverityClass(alert.Severity)" style="justify-content:space-between;">
+                            <div style="display:flex; align-items:center; gap:8px;">
+                                <span>@SeverityIcon(alert.Severity)</span>
+                                <div>
+                                    <div style="font-weight:600;">@alert.Title</div>
+                                    @if (!string.IsNullOrEmpty(alert.Message))
+                                    {
+                                        <div style="font-size:12px; opacity:0.85;">@alert.Message</div>
+                                    }
+                                    <div style="font-size:11px; opacity:0.6; margin-top:2px;">@alert.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</div>
+                                </div>
+                            </div>
+                            <button @onclick="() => DismissAsync(alert.Id)"
+                                    title="Cancelar alerta"
+                                    style="background:none; border:none; cursor:pointer; font-size:16px; padding:0 4px; opacity:0.7; line-height:1; flex-shrink:0;">
+                                ✕
+                            </button>
+                        </div>
+                    }
+                </div>
+            }
+
+            <!-- Botones de prueba -->
+            <div style="margin-top:16px; padding-top:16px; border-top:1px solid var(--gray-200);">
+                <div class="muted" style="margin-bottom:8px; font-size:11px;">PRUEBA · Añadir alerta de ejemplo</div>
+            </div>
+        </div>
+
+    </main>
+</div>
+
+@code {
+    private bool _loadingWeather = true;
+    private bool _loadingAlerts  = true;
+    private bool _loadingElements = true;
+    private bool _weatherError   = false;
+
+    private int          _lightsTotal  = 0;
+    private int          _lightsOn     = 0;
+    private List<string> _lightsOnNames = new();
+
+    private int          _securityTotal = 0;
+    private int          _securityOpen  = 0;
+    private List<string> _securityOpenNames = new();
+    private int          _doorsOpen    = 0;
+    private int          _windowsOpen  = 0;
+    private int          _locksOpen    = 0;
+    private int          _blindsOpen   = 0;
+
+    private List<(string Name, double Temp)> _temperatures = new();
+    private bool _loadingTemperatures = true;
+
+    private double _temperature;
+    private int    _humidity;
+    private double _windspeed;
+    private string _weatherDescription = "";
+    private string _weatherIcon        = "🌡️";
+    private DateTime? _lastUpdate;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Alerts.OnChange += OnAlertsChanged;
+        Sensors.OnChange += OnSensorsChanged;
+
+        if (!Alerts.HasActiveAlerts)
+        {
+            _loadingAlerts = true;
+            await Alerts.LoadAsync();
+            _loadingAlerts = false;
+        }
+        else
+        {
+            _loadingAlerts = false;
+        }
+        await LoadWeatherAsync();
+
+        if (!Sensors.IsLoaded)
+        {
+            try
+            {
+                await SensorHub.ConnectAsync();
+                await Sensors.LoadInitialStatesAsync();
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"[VisualizacionInicio] Error cargando estados: {ex.Message}");
+            }
+        }
+
+        await LoadLightsAsync();
+        await LoadSecurityAsync();
+        await LoadTemperaturesAsync();
+    }
+
+    private async Task LoadLightsAsync()
+    {
+        try
+        {
+            var elements = await Http.GetFromJsonAsync<List<HomeElementDto>>("api/home-elements") ?? new();
+            var lights = elements.Where(e =>
+                e.ElementType == HomeElementType.Lampara ||
+                e.ElementType == HomeElementType.Bombilla).ToList();
+
+            _lightsTotal   = lights.Count;
+            _lightsOnNames = new();
+            _lightsOn      = 0;
+
+            var allStates = Sensors.GetAllSensorStates();
+            foreach (var el in lights)
+            {
+                // Poblar CurrentValue desde SensorStateService
+                foreach (var b in el.Bindings)
+                {
+                    var key = b.DeviceFriendlyName ?? b.DevicePhysicalId;
+                    if (!string.IsNullOrEmpty(key) && allStates.TryGetValue(key, out var state)
+                        && state.Data.TryGetValue(b.PropertyName, out var val))
+                        b.CurrentValue = val?.ToString();
+                }
+
+                var stateB = el.Bindings.FirstOrDefault(b => b.IsStateChangeProperty);
+                if (stateB != null
+                    && !string.IsNullOrEmpty(stateB.StateValueOn)
+                    && string.Equals(stateB.CurrentValue, stateB.StateValueOn, StringComparison.OrdinalIgnoreCase))
+                {
+                    _lightsOn++;
+                    _lightsOnNames.Add(el.Name);
+                }
+            }
+        }
+        catch { }
+        finally
+        {
+            _loadingElements = false;
+        }
+    }
+
+    private async Task LoadSecurityAsync()
+    {
+        try
+        {
+            var elements = await Http.GetFromJsonAsync<List<HomeElementDto>>("api/home-elements") ?? new();
+            var securityElements = elements.Where(e =>
+                e.ElementType == HomeElementType.Puerta ||
+                e.ElementType == HomeElementType.Ventana ||
+                e.ElementType == HomeElementType.Persiana).ToList();
+
+            _securityTotal = securityElements.Count;
+            _securityOpenNames = new();
+            _securityOpen = 0;
+            _doorsOpen = 0;
+            _windowsOpen = 0;
+            _locksOpen = 0;
+            _blindsOpen = 0;
+
+            var allStates = Sensors.GetAllSensorStates();
+            foreach (var el in securityElements)
+            {
+                // Poblar CurrentValue desde SensorStateService
+                foreach (var b in el.Bindings)
+                {
+                    var key = b.DeviceFriendlyName ?? b.DevicePhysicalId;
+                    if (!string.IsNullOrEmpty(key) && allStates.TryGetValue(key, out var state)
+                        && state.Data.TryGetValue(b.PropertyName, out var val))
+                        b.CurrentValue = val?.ToString();
+                }
+
+                var stateB = el.Bindings.FirstOrDefault(b => b.IsStateChangeProperty);
+                if (stateB != null
+                    && !string.IsNullOrEmpty(stateB.StateValueOn)
+                    && string.Equals(stateB.CurrentValue, stateB.StateValueOn, StringComparison.OrdinalIgnoreCase))
+                {
+                    _securityOpen++;
+                    _securityOpenNames.Add(el.Name);
+
+                    // Contar por tipo
+                    if (el.ElementType == HomeElementType.Puerta)
+                        _doorsOpen++;
+                    else if (el.ElementType == HomeElementType.Ventana)
+                        _windowsOpen++;
+                    else if (el.ElementType == HomeElementType.Persiana)
+                        _blindsOpen++;
+                }
+            }
+        }
+        catch { }
+    }
+
+    private async Task LoadTemperaturesAsync()
+    {
+        try
+        {
+            _loadingTemperatures = true;
+            _temperatures = new();
+
+            if (!Sensors.IsLoaded)
+                return;
+
+            var allStates = Sensors.GetAllSensorStates();
+
+            var elements = await Http.GetFromJsonAsync<List<HomeElementDto>>("api/home-elements") ?? new();
+            var tempElements = elements
+                .Where(e => e.ElementType == HomeElementType.Temperatura)
+                .ToList();
+
+            foreach (var el in tempElements)
+            {
+                foreach (var b in el.Bindings)
+                {
+                    var deviceKey = b.DeviceFriendlyName ?? b.DevicePhysicalId;
+                    if (string.IsNullOrEmpty(deviceKey)) continue;
+
+                    if (!allStates.TryGetValue(deviceKey, out var state)) continue;
+
+                    var tempProperty = state.Data.Keys.FirstOrDefault(k =>
+                        k.Equals("temperature", StringComparison.OrdinalIgnoreCase) ||
+                        k.Equals("temp", StringComparison.OrdinalIgnoreCase) ||
+                        k.Contains("temperature", StringComparison.OrdinalIgnoreCase));
+
+                    if (tempProperty == null) continue;
+
+                    if (state.Data.TryGetValue(tempProperty, out var val)
+                        && double.TryParse(val?.ToString(), System.Globalization.NumberStyles.Any,
+                                           System.Globalization.CultureInfo.InvariantCulture, out var tempNum))
+                    {
+                        _temperatures.Add((el.Name, tempNum));
+                        break;
+                    }
+                }
+            }
+        }
+        catch { }
+        finally
+        {
+            _loadingTemperatures = false;
+        }
+    }
+
+    private async Task DismissAsync(Guid id)
+        => await Alerts.DismissAsync(id);
+
+    private async Task DismissAllAsync()
+        => await Alerts.DismissAllAsync();
+
+    private async Task LoadWeatherAsync()
+    {
+        try
+        {
+            _loadingWeather = true;
+            var url = "https://api.open-meteo.com/v1/forecast" +
+                      "?latitude=38.3452&longitude=-0.4815" +
+                      "&current=temperature_2m,relative_humidity_2m,weathercode,windspeed_10m" +
+                      "&timezone=Europe%2FMadrid";
+
+            var result = await Http.GetFromJsonAsync<OpenMeteoResponse>(url);
+            if (result?.current != null)
+            {
+                _temperature        = Math.Round(result.current.temperature_2m, 1);
+                _humidity           = result.current.relative_humidity_2m;
+                _windspeed          = Math.Round(result.current.windspeed_10m, 1);
+                _weatherDescription = GetWeatherDescription(result.current.weathercode);
+                _weatherIcon        = GetWeatherIcon(result.current.weathercode);
+                _lastUpdate         = DateTime.Now;
+                _weatherError       = false;
+            }
+            else
+            {
+                _weatherError = true;
+            }
+        }
+        catch
+        {
+            _weatherError = true;
+        }
+        finally
+        {
+            _loadingWeather = false;
+        }
+    }
+
+    private void OnAlertsChanged() => InvokeAsync(StateHasChanged);
+
+    private void OnSensorsChanged() => InvokeAsync(async () =>
+    {
+        await LoadLightsAsync();
+        await LoadSecurityAsync();
+        await LoadTemperaturesAsync();
+        StateHasChanged();
+    });
+
+    public void Dispose()
+    {
+        Alerts.OnChange -= OnAlertsChanged;
+        Sensors.OnChange -= OnSensorsChanged;
+    }
+
+    private static string SeverityClass(AlertSeverity s) => s switch
+    {
+        AlertSeverity.Critical => "danger",
+        AlertSeverity.Warning  => "warning",
+        _                      => "info"
+    };
+
+    private static string SeverityIcon(AlertSeverity s) => s switch
+    {
+        AlertSeverity.Critical => "🔴",
+        AlertSeverity.Warning  => "🟡",
+        _                      => "🔵"
+    };
+
+    private static string GetWeatherDescription(int code) => code switch
+    {
+        0              => "Despejado",
+        1              => "Principalmente despejado",
+        2              => "Parcialmente nublado",
+        3              => "Nublado",
+        45 or 48       => "Niebla",
+        51 or 53 or 55 => "Llovizna",
+        61 or 63 or 65 => "Lluvia",
+        71 or 73 or 75 => "Nieve",
+        80 or 81 or 82 => "Chubascos",
+        95             => "Tormenta",
+        96 or 99       => "Tormenta con granizo",
+        _              => "Desconocido"
+    };
+
+    private static string GetWeatherIcon(int code) => code switch
+    {
+        0              => "☀️",
+        1              => "🌤️",
+        2              => "⛅",
+        3              => "☁️",
+        45 or 48       => "🌫️",
+        51 or 53 or 55 => "🌦️",
+        61 or 63 or 65 => "🌧️",
+        71 or 73 or 75 => "❄️",
+        80 or 81 or 82 => "🌦️",
+        95             => "⛈️",
+        96 or 99       => "⛈️",
+        _              => "🌡️"
+    };
+
+    private record OpenMeteoResponse(OpenMeteoCurrent? current);
+    private record OpenMeteoCurrent(
+        double temperature_2m,
+        int    relative_humidity_2m,
+        int    weathercode,
+        double windspeed_10m
+    );
+}
+
+<style>
+    .weather-stat {
+        background: var(--gray-50);
+        border: 1px solid var(--gray-200);
+        border-radius: var(--radius);
+        padding: 16px;
+        text-align: center;
+    }
+
+    .weather-stat-icon  { font-size: 28px; margin-bottom: 6px; }
+    .weather-stat-label { font-size: 11px; font-weight: 600; color: var(--gray-500); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 4px; }
+    .weather-stat-value { font-size: 20px; font-weight: 700; color: var(--gray-900); }
+
+    .btn-sm {
+        padding: 5px 12px;
+        font-size: 12px;
+        border-radius: var(--radius-sm);
+        border: 1px solid var(--gray-300);
+        background: white;
+        cursor: pointer;
+        color: var(--gray-700);
+        transition: background var(--transition);
+    }
+
+    .btn-sm:hover { background: var(--gray-100); }
+</style>
