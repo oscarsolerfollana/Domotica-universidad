@@ -27,7 +27,9 @@ namespace Domotica.API.Data
         private void ApplyPendingAlterations()
         {
             var conn = Database.GetDbConnection();
-            conn.Open();
+            // Solo se cierra al final si la abrimos aquí (con SQLite en memoria, cerrarla borra la BD)
+            bool abiertaAqui = conn.State != System.Data.ConnectionState.Open;
+            if (abiertaAqui) conn.Open();
             using var cmd = conn.CreateCommand();
 
             void AddColumnIfMissing(string table, string column, string definition)
@@ -96,7 +98,7 @@ namespace Domotica.API.Data
                 "ON \"DevicePropertyValues\" (\"DeviceId\", \"PropertyName\")";
             cmd.ExecuteNonQuery();
 
-            conn.Close();
+            if (abiertaAqui) conn.Close();
         }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
