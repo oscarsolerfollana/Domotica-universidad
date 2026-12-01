@@ -1,4 +1,4 @@
-using System.Collections.Immutable;
+﻿using System.Collections.Immutable;
 using System.Text.Json;
 using Domotica.API.Data;
 using Domotica.Shared.Models;
@@ -11,13 +11,11 @@ namespace Domotica.API.Services;
 /// Motor de reglas clásicas. Evalúa triggers (dispositivo, elemento, cron, escena)
 /// y ejecuta las acciones configuradas (MQTT, alerta, escena).
 /// </summary>
-public class RuleEngineService : IHostedService, IDisposable
+public class RuleEngineService : IHostedService, IDisposable, IRuleEngine
 {
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly IDeviceEventBus _bus;
     private readonly IMqttService _mqtt;
-    private readonly HomeModeService _homeModeService;
-    private readonly SecurityStateService _security;
     private readonly IHubContext<DomoticaHub> _hub;
     private readonly ILogger<RuleEngineService> _logger;
 
@@ -45,16 +43,12 @@ public class RuleEngineService : IHostedService, IDisposable
         IServiceScopeFactory scopeFactory,
         IDeviceEventBus bus,
         IMqttService mqtt,
-        HomeModeService homeModeService,
-        SecurityStateService security,
         IHubContext<DomoticaHub> hub,
         ILogger<RuleEngineService> logger)
     {
         _scopeFactory    = scopeFactory;
         _bus             = bus;
         _mqtt            = mqtt;
-        _homeModeService = homeModeService;
-        _security        = security;
         _hub             = hub;
         _logger          = logger;
     }
@@ -126,7 +120,11 @@ public class RuleEngineService : IHostedService, IDisposable
                 if (def != null)
                     list.Add(new RuleEntry(r.Id, r.Name, def, bindingMap));
             }
-            catch { /* JSON inválido, ignorar */ }
+            catch (JsonException ex)
+            {
+                // Una regla mal guardada no debe impedir cargar las demás
+                _logger.LogWarning(ex, "Regla '{Rule}' ignorada: su definición JSON no es válida", r.Name);
+            }
         }
 
         Volatile.Write(ref _rules, list.ToImmutableList());

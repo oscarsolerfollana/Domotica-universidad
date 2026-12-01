@@ -1,4 +1,4 @@
-using Domotica.API.Data;
+﻿using Domotica.API.Data;
 using Domotica.API.Data.Entities;
 using Domotica.Shared.Models;
 using Microsoft.EntityFrameworkCore;
@@ -8,10 +8,12 @@ namespace Domotica.API.Services
     public class HomeElementsService
     {
         private readonly AppDbContext _db;
+        private readonly IRuleEngine _ruleEngine;
 
-        public HomeElementsService(AppDbContext db)
+        public HomeElementsService(AppDbContext db, IRuleEngine ruleEngine)
         {
             _db = db;
+            _ruleEngine = ruleEngine;
         }
 
         public async Task<List<HomeElementDto>> GetAllAsync()
@@ -69,6 +71,8 @@ namespace Domotica.API.Services
 
             _db.HomeElements.Add(element);
             await _db.SaveChangesAsync();
+            // Las reglas guardan en caché los vínculos de los elementos: hay que recargarlas
+            await _ruleEngine.NotifyRulesChangedAsync();
 
             return ToDto(element);
         }
@@ -117,6 +121,7 @@ namespace Domotica.API.Services
             _db.HomeElementMacros.AddRange(newMacros);
 
             await _db.SaveChangesAsync();
+            await _ruleEngine.NotifyRulesChangedAsync();
 
             element.Bindings = newBindings;
             element.Macros   = newMacros;
@@ -131,6 +136,7 @@ namespace Domotica.API.Services
 
             _db.HomeElements.Remove(element);
             await _db.SaveChangesAsync();
+            await _ruleEngine.NotifyRulesChangedAsync();
             return true;
         }
 
