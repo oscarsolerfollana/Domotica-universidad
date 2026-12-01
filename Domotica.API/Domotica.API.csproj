@@ -29,4 +29,8 @@
     <PackageReference Include="System.ServiceModel.Duplex" Version="4.10.*" />
     <PackageReference Include="System.ServiceModel.Security" Version="4.10.*" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Domotica.Tests" />
+  </ItemGroup>
+
 </Project>

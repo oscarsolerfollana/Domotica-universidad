@@ -121,3 +121,6 @@ app.UseAuthorization();
 app.MapControllers();
 
 app.Run();
+
+// Necesario para las pruebas de integración (WebApplicationFactory<Program>)
+public partial class Program { }

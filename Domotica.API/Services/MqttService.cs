@@ -151,6 +151,13 @@ public class MqttService : BackgroundService, IMqttService
         return Task.CompletedTask;
     }
 
+    /// <summary>
+    /// Procesa un mensaje como si acabara de llegar del bróker. Solo lo usan las pruebas
+    /// (visible para Domotica.Tests mediante InternalsVisibleTo) para no necesitar Mosquitto.
+    /// </summary>
+    internal Task ProcessIncomingForTestsAsync(string topic, string payload)
+        => ProcessMessage(new ReceivedMessage(topic, payload, NextTimestamp()));
+
     /// <summary>Devuelve una marca de tiempo estrictamente creciente (ticks UTC).</summary>
     private long NextTimestamp()
     {

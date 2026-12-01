@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Uso: dotnet test Domotica.Tests con la opción settings apuntando a este fichero -->
+<RunSettings>
+  <DataCollectionRunSettings>
+    <DataCollectors>
+      <DataCollector friendlyName="XPlat code coverage">
+        <Configuration>
+          <Format>cobertura</Format>
+          <Include>[Domotica.API]*,[Domotica.Shared]*</Include>
+          <!-- Código generado por EF Core (migraciones e instantánea del modelo) -->
+          <Exclude>[Domotica.API]Domotica.API.Migrations.*,[Domotica.API]Domotica.API.Data.Migrations.*</Exclude>
+          <ExcludeByAttribute>GeneratedCodeAttribute,CompilerGeneratedAttribute</ExcludeByAttribute>
+        </Configuration>
+      </DataCollector>
+    </DataCollectors>
+  </DataCollectionRunSettings>
+</RunSettings>
