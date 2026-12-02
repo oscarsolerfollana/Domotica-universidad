@@ -1,4 +1,4 @@
-@page "/"
+﻿@page "/"
 @page "/visualizacion/inicio"
 @using Domotica.Frontend.Services
 @using Domotica.Frontend.Components
@@ -12,16 +12,7 @@
 <div class="shell">
     <NavToggle />
 
-    <div class="page-header">
-        <div style="max-width:1200px; margin:0 auto;">
-            <h1>Visualización</h1>
-        </div>
-        <div style="max-width:1200px; margin:0 auto;">
-            <div class="page-header-tabs">
-                <a href="/visualizacion/inicio"       class="page-header-tab active">🏠 Inicio</a>
-            </div>
-        </div>
-    </div>
+    <VisualizacionHeader Active="inicio" />
 
     <main style="padding: 24px; max-width: 900px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px;">
 

@@ -1,0 +1,18 @@
+@* Cabecera común de las páginas de visualización, con sus pestañas *@
+<div class="page-header">
+    <div style="max-width:1200px; margin:0 auto;">
+        <h1>Visualización</h1>
+    </div>
+    <div style="max-width:1200px; margin:0 auto;">
+        <div class="page-header-tabs">
+            <a href="/visualizacion/inicio"    class="page-header-tab @(Active == "inicio" ? "active" : "")">🏠 Inicio</a>
+            <a href="/visualizacion/elementos" class="page-header-tab @(Active == "elementos" ? "active" : "")">💡 Elementos</a>
+            <a href="/visualizacion/historico" class="page-header-tab @(Active == "historico" ? "active" : "")">📈 Histórico</a>
+        </div>
+    </div>
+</div>
+
+@code {
+    /// <summary>Pestaña activa: "inicio", "elementos" o "historico".</summary>
+    [Parameter] public string Active { get; set; } = "inicio";
+}

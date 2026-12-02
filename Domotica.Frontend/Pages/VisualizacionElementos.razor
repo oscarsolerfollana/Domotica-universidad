@@ -1,0 +1,110 @@
+@page "/visualizacion/elementos"
+@using Domotica.Frontend.Components
+@using Domotica.Frontend.Services
+@using Domotica.Shared.Models
+@inject HttpClient Http
+@inject SensorStateService Sensors
+@inject DomoticaHubService SensorHub
+@implements IDisposable
+
+@* Vista de los elementos del hogar con su estado en tiempo real y control manual (RF07, RF09, CU03, CU04) *@
+
+<div class="shell">
+    <NavToggle />
+    <VisualizacionHeader Active="elementos" />
+
+    <main style="padding:24px; max-width:1200px; margin:0 auto;">
+        @if (_cargando)
+        {
+            <div class="muted">Cargando elementos…</div>
+        }
+        else if (_error != null)
+        {
+            <div class="alert alert-warning">@_error</div>
+        }
+        else if (_elementos.Count == 0)
+        {
+            <div class="card" style="padding:24px;">
+                Todavía no hay elementos. Créalos en <a href="/admin/home-elements">Administración → Elementos</a>.
+            </div>
+        }
+        else
+        {
+            <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:16px;">
+                <button class="btn @(_filtro == null ? "btn-primary" : "")" @onclick="() => _filtro = null">Todos</button>
+                @foreach (var tipo in _elementos.Select(e => e.ElementType).Distinct().OrderBy(t => t.ToString()))
+                {
+                    var t = tipo;
+                    <button class="btn @(_filtro == t ? "btn-primary" : "")" @onclick="() => _filtro = t">@t</button>
+                }
+            </div>
+
+            <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:16px;">
+                @foreach (var el in _elementos.Where(e => _filtro == null || e.ElementType == _filtro))
+                {
+                    var e = el;
+                    <div style="cursor:pointer;" title="Pulsa para controlar" @onclick="() => Abrir(e)">
+                        <HomeElementPanel Element="e" />
+                    </div>
+                }
+            </div>
+        }
+    </main>
+
+    <ElementDetailModal IsOpen="_seleccionado != null" Element="_seleccionado" OnClose="() => _seleccionado = null" />
+</div>
+
+@code {
+    private List<HomeElementDto> _elementos = new();
+    private HomeElementDto? _seleccionado;
+    private HomeElementType? _filtro;
+    private bool _cargando = true;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Sensors.OnChange += OnSensorsChanged;
+        try
+        {
+            if (!Sensors.IsLoaded)
+            {
+                await SensorHub.ConnectAsync();
+                await Sensors.LoadInitialStatesAsync();
+            }
+            _elementos = await Http.GetFromJsonAsync<List<HomeElementDto>>("api/home-elements") ?? new();
+            AplicarEstados();
+        }
+        catch (Exception ex)
+        {
+            _error = "No se pudieron cargar los elementos.";
+            Console.Error.WriteLine($"[VisualizacionElementos] {ex.Message}");
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    /// <summary>Copia el último valor de cada propiedad vinculada desde el estado en tiempo real.</summary>
+    private void AplicarEstados()
+    {
+        var estados = Sensors.GetAllSensorStates();
+        foreach (var b in _elementos.SelectMany(e => e.Bindings))
+        {
+            var clave = string.IsNullOrEmpty(b.DeviceFriendlyName) ? b.DevicePhysicalId : b.DeviceFriendlyName;
+            if (estados.TryGetValue(clave, out var estado) && estado.Data.TryGetValue(b.PropertyName, out var valor))
+                b.CurrentValue = valor?.ToString();
+        }
+    }
+
+    // Las actualizaciones llegan por SignalR: no hace falta volver a pedir los elementos a la API
+    private void OnSensorsChanged() => InvokeAsync(() =>
+    {
+        AplicarEstados();
+        StateHasChanged();
+    });
+
+    private void Abrir(HomeElementDto e) => _seleccionado = e;
+
+    public void Dispose() => Sensors.OnChange -= OnSensorsChanged;
+}
