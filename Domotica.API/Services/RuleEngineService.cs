@@ -148,7 +148,7 @@ public class RuleEngineService : IHostedService, IDisposable, IRuleEngine
                     _                               => false
                 };
 
-                if (triggered && EvaluateConditions(rule.Def.Conditions))
+                if (triggered && await EvaluateConditionsAsync(rule, evt))
                 {
                     _logger.LogInformation("Regla '{Name}' activada por {Device}/{Property}={Value}",
                         rule.Name, evt.FriendlyName, evt.Property, evt.Value);
@@ -171,7 +171,7 @@ public class RuleEngineService : IHostedService, IDisposable, IRuleEngine
             {
                 // Solo reglas con trigger de tipo SceneChanged (modo de hogar)
                 if (rule.Def.Trigger.Kind == TriggerKind.SceneChanged &&
-                    EvaluateConditions(rule.Def.Conditions))
+                    await EvaluateConditionsAsync(rule, null))
                 {
                     _logger.LogInformation("Regla '{Name}' activada por cambio de modo {Old}->{New}",
                         rule.Name, evt.OldMode, evt.NewMode);
@@ -185,7 +185,9 @@ public class RuleEngineService : IHostedService, IDisposable, IRuleEngine
         }
     }
 
-    private void OnCronTick(object? state)
+    private void OnCronTick(object? state) => _ = RunCronAsync();
+
+    private async Task RunCronAsync()
     {
         var now = DateTime.Now;
         // Evitar doble disparo en el mismo minuto
@@ -201,14 +203,11 @@ public class RuleEngineService : IHostedService, IDisposable, IRuleEngine
 
             try
             {
-                if (RuleEvaluator.CronMatches(rule.Def.Trigger.Cron, now) && EvaluateConditions(rule.Def.Conditions))
+                if (RuleEvaluator.CronMatches(rule.Def.Trigger.Cron, now) && await EvaluateConditionsAsync(rule, null))
                 {
                     _logger.LogInformation("Regla '{Name}' activada por cron '{Cron}'",
                         rule.Name, rule.Def.Trigger.Cron);
-                    _ = ExecuteActionsAsync(rule.Def.Actions, rule.Name)
-                        .ContinueWith(t => _logger.LogError(t.Exception,
-                            "Error no controlado ejecutando acciones de regla '{Name}'", rule.Name),
-                            TaskContinuationOptions.OnlyOnFaulted);
+                    await ExecuteActionsAsync(rule.Def.Actions, rule.Name);
                 }
             }
             catch (Exception ex)
@@ -259,17 +258,63 @@ public class RuleEngineService : IHostedService, IDisposable, IRuleEngine
     // Evaluación de condiciones
     // ═══════════════════════════════════════════════════════════════
 
-    private bool EvaluateConditions(List<Domotica.Shared.Models.Condition> conditions)
-        => conditions.All(ConditionMatches);
-
-    private bool ConditionMatches(Domotica.Shared.Models.Condition cond)
+    /// <summary>Todas las condiciones de la regla deben cumplirse (Y lógico).</summary>
+    private async Task<bool> EvaluateConditionsAsync(RuleEntry rule, DeviceStateEvent? evt)
     {
-        return cond.Kind switch
+        foreach (var cond in rule.Def.Conditions)
         {
-            ConditionKind.TimeRange => RuleEvaluator.IsInTimeRange(cond.TimeFrom, cond.TimeTo),
-            ConditionKind.Scene     => EvaluateSceneCondition(cond.SceneId),
-            _                      => true
-        };
+            bool ok = cond.Kind switch
+            {
+                ConditionKind.TimeRange      => RuleEvaluator.IsInTimeRange(cond.TimeFrom, cond.TimeTo),
+                ConditionKind.Scene          => EvaluateSceneCondition(cond.SceneId),
+                ConditionKind.ControlElement => await EvaluateElementConditionAsync(rule, cond, evt),
+                _                            => true
+            };
+            if (!ok) return false;
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Condición por estado de un elemento (RF12): se cumple si alguna propiedad vinculada al elemento
+    /// tiene un valor que cumple la comparación. Se usa el último valor guardado de cada propiedad
+    /// y, si el evento que dispara la regla es de esa misma propiedad, su valor nuevo.
+    /// </summary>
+    private async Task<bool> EvaluateElementConditionAsync(RuleEntry rule, Domotica.Shared.Models.Condition cond,
+                                                         DeviceStateEvent? evt)
+    {
+        if (string.IsNullOrEmpty(cond.ElementId)) return true;
+        if (!rule.ElementBindings.TryGetValue(cond.ElementId, out var bindings)) return false;
+
+        var relevantes = bindings
+            .Where(b => string.IsNullOrEmpty(cond.ElementProp)
+                        || cond.ElementProp.Equals(b.Prop, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        if (relevantes.Count == 0) return false;
+
+        using var scope = _scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        foreach (var b in relevantes)
+        {
+            object? valor;
+            if (evt != null && (evt.DeviceId == b.Ieee || evt.FriendlyName == b.Ieee)
+                && evt.Property.Equals(b.Prop, StringComparison.OrdinalIgnoreCase))
+            {
+                valor = evt.Value;
+            }
+            else
+            {
+                var guardado = await db.DevicePropertyValues.AsNoTracking()
+                    .Where(v => v.DeviceId == b.Ieee && v.PropertyName == b.Prop)
+                    .Select(v => v.Value)
+                    .FirstOrDefaultAsync();
+                valor = RuleEvaluator.ParseStoredValue(guardado);
+            }
+
+            if (valor != null && RuleEvaluator.ValueMatches(valor, cond.ElementOp, cond.ElementValue))
+                return true;
+        }
+        return false;
     }
 
     private bool EvaluateSceneCondition(string sceneId)

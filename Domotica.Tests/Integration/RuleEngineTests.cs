@@ -146,6 +146,56 @@ public class RuleEngineTests : IClassFixture<DomoticaApiFactory>, IAsyncLifetime
         Assert.Contains(_factory.Mqtt.Published, m => m.Topic == "zigbee2mqtt/Luz entrada/set" && m.Payload == "{\"state\":\"OFF\"}");
     }
 
+    [Theory]
+    [InlineData("False", true)]    // ventana abierta (contact=false): la regla se ejecuta
+    [InlineData("True", false)]    // ventana cerrada: no se ejecuta
+    public async Task La_condicion_por_estado_de_un_elemento_usa_el_ultimo_valor_guardado(string contactoVentana, bool seEjecuta)
+    {
+        var marca = Guid.NewGuid().ToString("N")[..8];
+        var sensorVentana = "0xventana" + marca;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.ZigbeeDevices.Add(new ZigbeePhysicalDevice { IeeeAddress = sensorVentana, FriendlyName = "Ventana " + marca });
+            await db.SaveChangesAsync();
+        }
+
+        // Elemento "Ventana" vinculado al contacto de su sensor, con el último valor guardado
+        var crear = await _http.PostAsJsonAsync("api/home-elements", new SaveHomeElementRequest
+        {
+            Name = "Ventana " + marca,
+            ElementType = HomeElementType.Ventana,
+            Bindings = [new SaveHomeElementBindingRequest { DevicePhysicalId = sensorVentana, PropertyName = "contact", Label = "Contacto" }]
+        });
+        var ventana = (await crear.Content.ReadFromJsonAsync<HomeElementDto>())!;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var previo = await db.DevicePropertyValues.FirstOrDefaultAsync(v => v.DeviceId == sensorVentana && v.PropertyName == "contact");
+            if (previo == null)
+                db.DevicePropertyValues.Add(new DevicePropertyValue { DeviceId = sensorVentana, PropertyName = "contact", Value = contactoVentana });
+            else
+                previo.Value = contactoVentana;
+            await db.SaveChangesAsync();
+        }
+
+        // Regla: si el termostato pide calor Y la ventana está abierta, avisar
+        await GuardarReglaAsync("Ventana abierta con calefacción " + marca, new RuleDefinition
+        {
+            Trigger = new Trigger { Kind = TriggerKind.DeviceEvent, DeviceId = Sensor, Property = "running_state", Value = "heat" },
+            Conditions = [new Condition { Kind = ConditionKind.ControlElement, ElementId = ventana.Id.ToString(), ElementProp = "contact", ElementOp = "==", ElementValue = "open" }],
+            Actions = [new Action { Kind = ActionKind.Alert, NotifTitle = "Ventana abierta " + marca, NotifMessage = "Cierra la ventana" }]
+        });
+
+        await EventoAsync(Sensor, "Puerta entrada", "running_state", "heat");
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            Assert.Equal(seEjecuta, await db.Alerts.AnyAsync(a => a.Title == "Ventana abierta " + marca));
+        }
+    }
+
     [Fact]
     public async Task Una_regla_con_JSON_invalido_no_impide_cargar_las_demas()
     {

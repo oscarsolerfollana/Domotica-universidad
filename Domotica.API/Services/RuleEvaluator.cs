@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 
 namespace Domotica.API.Services;
 
@@ -64,6 +64,19 @@ public static class RuleEvaluator
 
         // Fallback: comparar como string
         return ValueMatches(value.ToString() ?? "", op, expected);
+    }
+
+    /// <summary>
+    /// Convierte un valor guardado como texto (DevicePropertyValues) al tipo que usaría un evento:
+    /// booleano, número o cadena. Devuelve null si no hay valor.
+    /// </summary>
+    public static object? ParseStoredValue(string? stored)
+    {
+        if (string.IsNullOrEmpty(stored)) return null;
+        if (bool.TryParse(stored, out var b)) return b;
+        if (double.TryParse(stored, System.Globalization.NumberStyles.Float,
+                            System.Globalization.CultureInfo.InvariantCulture, out var d)) return d;
+        return stored;
     }
 
     public static bool CompareNumeric(double d, string op, string expected)

@@ -154,3 +154,64 @@ public class RuleEvaluatorTests
     public void CronFieldMatches_campos_invalidos(string campo, int valor, bool resultado)
         => Assert.Equal(resultado, RuleEvaluator.CronFieldMatches(campo, valor));
 }
+
+public class StoredValueAndHistoryTests
+{
+    [Theory]
+    [InlineData("True", true)]
+    [InlineData("false", false)]
+    public void ParseStoredValue_booleanos(string guardado, bool esperado)
+        => Assert.Equal(esperado, Assert.IsType<bool>(Domotica.API.Services.RuleEvaluator.ParseStoredValue(guardado)));
+
+    [Fact]
+    public void ParseStoredValue_numeros_con_punto_decimal()
+        => Assert.Equal(21.5, Assert.IsType<double>(Domotica.API.Services.RuleEvaluator.ParseStoredValue("21.5")));
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public void ParseStoredValue_vacio_es_null(string? guardado)
+        => Assert.Null(Domotica.API.Services.RuleEvaluator.ParseStoredValue(guardado));
+
+    [Fact]
+    public void Un_valor_guardado_se_compara_igual_que_uno_recibido()
+    {
+        // contact=false guardado como "False" debe cumplir la condición "open"
+        var valor = Domotica.API.Services.RuleEvaluator.ParseStoredValue("False")!;
+        Assert.True(Domotica.API.Services.RuleEvaluator.ValueMatches(valor, "==", "open"));
+    }
+
+    [Theory]
+    [InlineData(21.5, 21.5)]
+    [InlineData(true, 1.0)]
+    [InlineData(false, 0.0)]
+    [InlineData("ON", 1.0)]
+    [InlineData("off", 0.0)]
+    [InlineData("12.25", 12.25)]
+    public void ToNumeric_convierte_para_las_graficas(object valor, double esperado)
+        => Assert.Equal(esperado, Domotica.API.Services.HistoryService.ToNumeric(valor));
+
+    [Fact]
+    public void ToNumeric_texto_no_numerico_es_null()
+        => Assert.Null(Domotica.API.Services.HistoryService.ToNumeric("single"));
+
+    [Fact]
+    public void Reducir_agrupa_en_como_mucho_MaxPoints_con_la_media()
+    {
+        var desde = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
+        var hasta = desde.AddDays(1);
+        // Una lectura cada 10 s durante un día: 8640 lecturas que alternan 20 y 22
+        var lecturas = Enumerable.Range(0, 8640).Select(i => new Domotica.Shared.Models.HistoryPointDto
+        {
+            TimestampUtc = desde.AddSeconds(i * 10),
+            NumericValue = i % 2 == 0 ? 20 : 22,
+            Value = ""
+        }).ToList();
+
+        var reducidas = Domotica.API.Services.HistoryService.Reducir(lecturas, desde, hasta);
+
+        Assert.True(reducidas.Count <= Domotica.API.Services.HistoryService.MaxPoints);
+        Assert.All(reducidas, p => Assert.InRange(p.NumericValue!.Value, 20.0, 22.0));
+        Assert.Equal(reducidas.OrderBy(p => p.TimestampUtc).Select(p => p.TimestampUtc), reducidas.Select(p => p.TimestampUtc));
+    }
+}
