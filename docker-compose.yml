@@ -1,12 +1,15 @@
-name: domotica
+# Nombre propio para no chocar con otros proyectos Docker del mismo equipo
+name: domotica-tft
 services:
   domotica.api:
-    container_name: api
     build:
       context: .
       dockerfile: Domotica.API/Dockerfile
     ports:
-      - "8080:8080"
+      - "${API_PORT:-8080}:8080"
+    networks:
+      default:
+        aliases: [api]          # nombre que usa nginx.conf
     environment:
       AppConfig__MqttUsername: ${MQTT_USER:-domotica}
       AppConfig__MqttPassword: ${MQTT_PASSWORD:?Define MQTT_PASSWORD en el fichero .env (ver .env.example)}
@@ -19,19 +22,17 @@ services:
     restart: unless-stopped
 
   domotica.frontend:
-    container_name: frontend
     build:
       context: .
       dockerfile: Domotica.Frontend/Dockerfile
     ports:
-      - "80:80"                  # nginx sirve la app y reenvía /api y /sensorhub a la API
+      - "${WEB_PORT:-80}:80"     # nginx sirve la app y reenvía /api y /sensorhub a la API
     depends_on:
       - domotica.api
     restart: unless-stopped
 
   mosquitto:
     image: eclipse-mosquitto:2
-    container_name: mosquitto
     restart: unless-stopped
     # Crea o actualiza el usuario del bróker a partir del fichero .env antes de arrancar
     environment:
@@ -45,14 +46,13 @@ services:
         chown mosquitto:mosquitto /mosquitto/data/passwd && chmod 0700 /mosquitto/data/passwd &&
         exec mosquitto -c /mosquitto/config/mosquitto.conf
     ports:
-      - "1883:1883"
+      - "${MQTT_PORT:-1883}:1883"
     volumes:
       - ./mosquitto/config:/mosquitto/config
       - mosquitto-data:/mosquitto/data
 
   mediamtx:
     image: bluenviron/mediamtx:latest
-    container_name: mediamtx
     restart: unless-stopped
     ports:
       - "8554:8554"     # RTSP
@@ -67,7 +67,6 @@ services:
   # La ruta del adaptador se indica con la variable ZIGBEE_ADAPTER (por defecto /dev/ttyUSB0).
   zigbee2mqtt:
     image: koenkk/zigbee2mqtt:2
-    container_name: zigbee2mqtt
     profiles: ["zigbee"]
     restart: unless-stopped
     depends_on:
