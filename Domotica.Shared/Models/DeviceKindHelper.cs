@@ -1,4 +1,4 @@
-using System.Text.RegularExpressions;
+﻿using System.Text.RegularExpressions;
 
 namespace Domotica.Shared.Models;
 
@@ -9,7 +9,10 @@ public static class DeviceKindHelper
         if (string.IsNullOrEmpty(description))
             return DeviceKind.SensorPuerta;
 
-        if (description.Contains("motion", StringComparison.OrdinalIgnoreCase))
+        // Los sensores de presencia (mmWave) también son de movimiento: "Human presence sensor"
+        if (description.Contains("motion", StringComparison.OrdinalIgnoreCase) ||
+            description.Contains("presence", StringComparison.OrdinalIgnoreCase) ||
+            description.Contains("occupancy", StringComparison.OrdinalIgnoreCase))
             return DeviceKind.SensorMovimiento;
 
         if (description.Contains("water", StringComparison.OrdinalIgnoreCase))

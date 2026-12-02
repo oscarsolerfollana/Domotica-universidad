@@ -66,3 +66,6 @@ mediamtx/mediamtx.yml
 
 # Claves de cifrado de Data Protection y firma de tokens (RNF06)
 **/data/keys/
+
+# Informes generados por Domotica.Simulador medir
+informes/

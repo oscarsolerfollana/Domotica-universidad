@@ -102,3 +102,17 @@ public class ZigbeeModelTests
         Assert.Equal(DeviceKind.SensorPuerta, DeviceKindHelper.FromDescription(d.definition.description));
     }
 }
+
+/// <summary>Clasificación de dispositivos a partir de la descripción de Zigbee2MQTT.</summary>
+public class DeviceKindHelperTests
+{
+    [Theory]
+    [InlineData("Door sensor", DeviceKind.SensorPuerta)]
+    [InlineData("Temperature & humidity sensor with display", DeviceKind.SensorTemperatura)]
+    [InlineData("Motion sensor", DeviceKind.SensorMovimiento)]
+    [InlineData("Human presence sensor", DeviceKind.SensorMovimiento)]
+    [InlineData("Water leak detector", DeviceKind.SensorInundacion)]
+    [InlineData("Smart plug (with power monitoring)", DeviceKind.ActuatorEnchufe)]
+    public void Clasifica_el_dispositivo_por_su_descripcion(string descripcion, DeviceKind esperado)
+        => Assert.Equal(esperado, DeviceKindHelper.FromDescription(descripcion));
+}
