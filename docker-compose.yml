@@ -7,8 +7,11 @@ services:
       dockerfile: Domotica.API/Dockerfile
     ports:
       - "8080:8080"
+    environment:
+      AppConfig__MqttUsername: ${MQTT_USER:-domotica}
+      AppConfig__MqttPassword: ${MQTT_PASSWORD:?Define MQTT_PASSWORD en el fichero .env (ver .env.example)}
     volumes:
-      - domotica-db:/app/data
+      - domotica-db:/app/data    # base de datos, clave de los tokens y claves de cifrado
       - ./mediamtx:/app/config   # config compartida con MediaMTX (la API añade las rutas de las cámaras)
     depends_on:
       - mosquitto
@@ -30,6 +33,17 @@ services:
     image: eclipse-mosquitto:2
     container_name: mosquitto
     restart: unless-stopped
+    # Crea o actualiza el usuario del bróker a partir del fichero .env antes de arrancar
+    environment:
+      MQTT_USER: ${MQTT_USER:-domotica}
+      MQTT_PASSWORD: ${MQTT_PASSWORD:?Define MQTT_PASSWORD en el fichero .env (ver .env.example)}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >
+        touch /mosquitto/data/passwd &&
+        mosquitto_passwd -b /mosquitto/data/passwd "$$MQTT_USER" "$$MQTT_PASSWORD" &&
+        chown mosquitto:mosquitto /mosquitto/data/passwd && chmod 0700 /mosquitto/data/passwd &&
+        exec mosquitto -c /mosquitto/config/mosquitto.conf
     ports:
       - "1883:1883"
     volumes:
@@ -65,6 +79,9 @@ services:
     environment:
       TZ: Europe/Madrid
       ZIGBEE2MQTT_CONFIG_MQTT_SERVER: mqtt://mosquitto:1883
+      ZIGBEE2MQTT_CONFIG_MQTT_USER: ${MQTT_USER:-domotica}
+      ZIGBEE2MQTT_CONFIG_MQTT_PASSWORD: ${MQTT_PASSWORD:?Define MQTT_PASSWORD en el fichero .env (ver .env.example)}
+      ZIGBEE2MQTT_CONFIG_FRONTEND_AUTH_TOKEN: ${Z2M_FRONTEND_TOKEN:?Define Z2M_FRONTEND_TOKEN en el fichero .env (ver .env.example)}
       ZIGBEE2MQTT_CONFIG_MQTT_BASE_TOPIC: zigbee2mqtt
       ZIGBEE2MQTT_CONFIG_SERIAL_PORT: /dev/zigbee
       ZIGBEE2MQTT_CONFIG_FRONTEND_ENABLED: "true"

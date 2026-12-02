@@ -16,11 +16,15 @@ namespace Domotica.Frontend.Services
         // Evita que dos llamadas simultáneas a ConnectAsync creen dos conexiones
         private readonly SemaphoreSlim _connectLock = new(1, 1);
 
-        public DomoticaHubService(NavigationManager navigationManager, ILogger<DomoticaHubService> logger, IOptions<AppConfig> appConfig)
+        private readonly AuthStateService _auth;
+
+        public DomoticaHubService(NavigationManager navigationManager, ILogger<DomoticaHubService> logger, IOptions<AppConfig> appConfig,
+                                  AuthStateService auth)
         {
             _navigationManager = navigationManager;
             _logger = logger;
             _appConfig = appConfig;
+            _auth = auth;
         }
 
         public HubConnectionState? State => _hubConnection?.State;
@@ -48,7 +52,8 @@ namespace Domotica.Frontend.Services
                 }
 
                 _hubConnection = new HubConnectionBuilder()
-                .WithUrl(hubUrl)
+                // El navegador no admite cabeceras en el WebSocket: el token viaja como access_token
+                .WithUrl(hubUrl, o => o.AccessTokenProvider = () => Task.FromResult(_auth.Token))
                 .WithAutomaticReconnect(new[] {
                     TimeSpan.Zero,
                     TimeSpan.FromSeconds(2),

@@ -1,3 +1,4 @@
+﻿using Microsoft.AspNetCore.Authorization;
 using Domotica.API.Data;
 using Domotica.API.Services;
 using Domotica.Shared.Models;
@@ -33,6 +34,7 @@ namespace Domotica.API.Controllers
             return Ok(_pairingService.IsPairing);
         }
 
+        [Authorize(Roles = Roles.Administrador)]
         [HttpPost("start-pairing")]
         public async Task<IActionResult> StartPairing()
         {
@@ -40,6 +42,7 @@ namespace Domotica.API.Controllers
             return Ok();
         }
 
+        [Authorize(Roles = Roles.Administrador)]
         [HttpPost("stop-pairing")]
         public async Task<IActionResult> StopPairing()
         {
@@ -66,6 +69,7 @@ namespace Domotica.API.Controllers
             return Ok(mapped);
         }
 
+        [Authorize(Roles = Roles.Administrador)]
         [HttpPost("remove-device")]
         public async Task<IActionResult> RemoveDevice([FromBody] string ieee)
         {
@@ -73,6 +77,7 @@ namespace Domotica.API.Controllers
             return Ok();
         }
 
+        [Authorize(Roles = Roles.Administrador)]
         [HttpPost("rename-device")]
         public async Task<IActionResult> RenameDevice([FromBody] RenameDeviceRequest request)
         {
@@ -124,6 +129,7 @@ namespace Domotica.API.Controllers
         /// <summary>
         /// Guarda la configuración de visualización de una propiedad.
         /// </summary>
+        [Authorize(Roles = Roles.Administrador)]
         [HttpPost("properties/settings")]
         public async Task<IActionResult> SaveSettings([FromBody] SavePropertySettingsRequest request)
         {

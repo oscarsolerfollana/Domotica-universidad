@@ -21,8 +21,13 @@ builder.Configuration.AddJsonFile($"appsettings.{builder.HostEnvironment.Environ
 // Registrar AppConfig
 builder.Services.Configure<AppConfig>(builder.Configuration.GetSection("AppConfig"));
 
+// Sesión del usuario y HttpClient que añade el token a cada petición (RNF06)
+builder.Services.AddScoped<AuthStateService>();
 builder.Services.AddScoped(sp =>
-    new HttpClient
+    new HttpClient(new AuthHeaderHandler(sp.GetRequiredService<AuthStateService>())
+    {
+        InnerHandler = new HttpClientHandler()
+    })
     {
         BaseAddress = new Uri(apiBaseUrl)
     });
@@ -38,9 +43,12 @@ builder.Services.AddScoped<AlertService>();
 
 var host = builder.Build();
 
-// Iniciar la conexión SignalR una sola vez para toda la app (sin bloquear el arranque).
-// Si falla, las páginas vuelven a intentarlo al cargarse.
-_ = ConectarHubAsync(host.Services);
+// Recuperar la sesión guardada. Con sesión, iniciar la conexión SignalR una sola vez para
+// toda la app (sin bloquear el arranque); si falla, las páginas vuelven a intentarlo.
+var auth = host.Services.GetRequiredService<AuthStateService>();
+await auth.LoadAsync();
+if (auth.IsAuthenticated)
+    _ = ConectarHubAsync(host.Services);
 
 await host.RunAsync();
 

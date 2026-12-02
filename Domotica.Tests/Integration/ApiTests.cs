@@ -16,7 +16,7 @@ public class HomeElementsApiTests : IClassFixture<DomoticaApiFactory>
 {
     private readonly HttpClient _http;
 
-    public HomeElementsApiTests(DomoticaApiFactory factory) => _http = factory.CreateClient();
+    public HomeElementsApiTests(DomoticaApiFactory factory) => _http = factory.CreateAdminClient();
 
     private static SaveHomeElementRequest Puerta(string nombre) => new()
     {
@@ -79,7 +79,7 @@ public class RulesApiTests : IClassFixture<DomoticaApiFactory>
 {
     private readonly HttpClient _http;
 
-    public RulesApiTests(DomoticaApiFactory factory) => _http = factory.CreateClient();
+    public RulesApiTests(DomoticaApiFactory factory) => _http = factory.CreateAdminClient();
 
     [Fact]
     public async Task Crear_listar_actualizar_y_borrar_una_regla()
@@ -107,7 +107,7 @@ public class AlertsApiTests : IClassFixture<DomoticaApiFactory>
 {
     private readonly HttpClient _http;
 
-    public AlertsApiTests(DomoticaApiFactory factory) => _http = factory.CreateClient();
+    public AlertsApiTests(DomoticaApiFactory factory) => _http = factory.CreateAdminClient();
 
     [Fact]
     public async Task Crear_y_descartar_alertas()
@@ -146,7 +146,7 @@ public class ScenesApiTests : IClassFixture<DomoticaApiFactory>
 {
     private readonly HttpClient _http;
 
-    public ScenesApiTests(DomoticaApiFactory factory) => _http = factory.CreateClient();
+    public ScenesApiTests(DomoticaApiFactory factory) => _http = factory.CreateAdminClient();
 
     [Fact]
     public async Task Crear_renombrar_y_borrar_una_escena()
@@ -171,7 +171,7 @@ public class ZigbeeApiTests : IClassFixture<DomoticaApiFactory>
     public ZigbeeApiTests(DomoticaApiFactory factory)
     {
         _factory = factory;
-        _http = factory.CreateClient();
+        _http = factory.CreateAdminClient();
     }
 
     [Fact]

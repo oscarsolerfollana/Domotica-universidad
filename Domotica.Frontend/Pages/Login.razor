@@ -1,0 +1,104 @@
+@page "/login"
+@using Domotica.Frontend.Services
+@inject HttpClient Http
+@inject AuthStateService Auth
+@inject NavigationManager Nav
+
+<PageTitle>Iniciar sesión · Domótica</PageTitle>
+
+<div class="login-wrap">
+    <div class="card login-card">
+        <div class="login-brand">🏠 Domótica</div>
+
+        @if (_cargando)
+        {
+            <p class="text-muted">Comprobando…</p>
+        }
+        else
+        {
+            <h1 class="login-title">@(_setup ? "Crear el administrador" : "Iniciar sesión")</h1>
+            @if (_setup)
+            {
+                <p class="login-help">Es el primer arranque: crea la cuenta de administrador. Después podrás añadir residentes desde «Cuenta».</p>
+            }
+
+            <EditForm Model="_form" OnValidSubmit="EnviarAsync">
+                <label class="form-label" for="usuario">Usuario</label>
+                <InputText id="usuario" class="form-control" @bind-Value="_form.Username" autocomplete="username" />
+
+                <label class="form-label mt-3" for="clave">Contraseña</label>
+                <InputText id="clave" type="password" class="form-control" @bind-Value="_form.Password"
+                           autocomplete="@(_setup ? "new-password" : "current-password")" />
+                @if (_setup)
+                {
+                    <small class="text-muted">Al menos 8 caracteres.</small>
+                }
+
+                @if (_error != null)
+                {
+                    <div class="login-error" role="alert">@_error</div>
+                }
+
+                <button type="submit" class="btn btn-primary w-100 mt-3" disabled="@_enviando">
+                    @(_enviando ? "Un momento…" : _setup ? "Crear y entrar" : "Entrar")
+                </button>
+            </EditForm>
+        }
+    </div>
+</div>
+
+@code {
+    private readonly LoginRequest _form = new();
+    private bool _cargando = true;
+    private bool _setup;
+    private bool _enviando;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Auth.IsAuthenticated)
+        {
+            Nav.NavigateTo("/");
+            return;
+        }
+        try
+        {
+            _setup = (await Http.GetFromJsonAsync<AuthStatusDto>("api/auth/status"))?.SetupRequired == true;
+        }
+        catch (HttpRequestException)
+        {
+            _error = "No se puede conectar con el servidor.";
+        }
+        _cargando = false;
+    }
+
+    private async Task EnviarAsync()
+    {
+        _error = null;
+        _enviando = true;
+        try
+        {
+            var r = await Http.PostAsJsonAsync(_setup ? "api/auth/setup" : "api/auth/login", _form);
+            if (r.IsSuccessStatusCode)
+            {
+                await Auth.SignInAsync((await r.Content.ReadFromJsonAsync<LoginResponse>())!);
+                return;
+            }
+            _error = r.StatusCode switch
+            {
+                System.Net.HttpStatusCode.Unauthorized => "Usuario o contraseña incorrectos.",
+                System.Net.HttpStatusCode.TooManyRequests => "Demasiados intentos. Espera un minuto.",
+                System.Net.HttpStatusCode.Conflict => "El administrador ya existe. Recarga la página.",
+                _ => await ApiErrors.LeerAsync(r)
+            };
+        }
+        catch (HttpRequestException)
+        {
+            _error = "No se puede conectar con el servidor.";
+        }
+        finally
+        {
+            _enviando = false;
+        }
+    }
+}

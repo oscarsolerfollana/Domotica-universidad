@@ -1,3 +1,4 @@
+﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Domotica.Shared.Models;
 
@@ -6,6 +7,7 @@ namespace Domotica.API.Controllers
     /// <summary>
     /// Controlador para obtener configuración del editor de reglas
     /// </summary>
+    [Authorize(Roles = Roles.Administrador)]
     [ApiController]
     [Route("api/rules")]
     public class RuleConfigController : ControllerBase

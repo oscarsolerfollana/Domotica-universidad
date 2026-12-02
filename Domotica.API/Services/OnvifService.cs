@@ -1,4 +1,4 @@
-using Domotica.API.Controllers;
+﻿using Domotica.API.Controllers;
 using Domotica.Shared.Models;
 using Onvif.Core.Client.Camera;
 using Onvif.Core.Client.Camera.Requests;
@@ -40,7 +40,7 @@ public class OnvifService : IOnvifService
 
             using var scope = _serviceScopeFactory.CreateScope();
             var cameraService = scope.ServiceProvider.GetRequiredService<ICameraService>();
-            var cameras = await cameraService.GetAllOnvifCamerasAsync();
+            var cameras = await cameraService.GetCamerasWithCredentialsAsync();
 
             if (cameras.Count == 0)
             {

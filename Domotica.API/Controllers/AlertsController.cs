@@ -1,3 +1,4 @@
+﻿using Microsoft.AspNetCore.Authorization;
 using Domotica.API.Data;
 using Domotica.API.Data.Entities;
 using Domotica.API.Services;
@@ -65,6 +66,7 @@ namespace Domotica.API.Controllers
         /// <summary>
         /// Crea una nueva alerta.
         /// </summary>
+        [Authorize(Roles = Roles.Administrador)]
         [HttpPost]
         public async Task<IActionResult> Create([FromBody] CreateAlertDto dto)
         {
@@ -123,6 +125,7 @@ namespace Domotica.API.Controllers
         /// <summary>
         /// Elimina definitivamente una alerta.
         /// </summary>
+        [Authorize(Roles = Roles.Administrador)]
         [HttpDelete("{id:guid}")]
         public async Task<IActionResult> Delete(Guid id)
         {

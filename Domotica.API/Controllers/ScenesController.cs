@@ -1,3 +1,4 @@
+﻿using Microsoft.AspNetCore.Authorization;
 using Domotica.API.Services;
 using Domotica.Shared.Models;
 using Microsoft.AspNetCore.Mvc;
@@ -29,6 +30,7 @@ namespace Domotica.API.Controllers
             return Ok(result);
         }
 
+        [Authorize(Roles = Roles.Administrador)]
         [HttpPost]
         public async Task<ActionResult<SceneDto>> Create([FromBody] SaveSceneRequest request)
         {
@@ -36,6 +38,7 @@ namespace Domotica.API.Controllers
             return CreatedAtAction(nameof(GetById), new { id = result.Id }, result);
         }
 
+        [Authorize(Roles = Roles.Administrador)]
         [HttpPut("{id:guid}")]
         public async Task<ActionResult<SceneDto>> Update(Guid id, [FromBody] SaveSceneRequest request)
         {
@@ -44,6 +47,7 @@ namespace Domotica.API.Controllers
             return Ok(result);
         }
 
+        [Authorize(Roles = Roles.Administrador)]
         [HttpDelete("{id:guid}")]
         public async Task<IActionResult> Delete(Guid id)
         {

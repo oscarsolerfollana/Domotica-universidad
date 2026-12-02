@@ -1,4 +1,4 @@
-using Domotica.API.Data;
+﻿using Domotica.API.Data;
 using Domotica.API.Data.Entities;
 using Domotica.API.Models;
 using Domotica.Shared.Models;
@@ -8,7 +8,11 @@ namespace Domotica.API.Services;
 
 public interface ICameraService
 {
+    /// <summary>Cámaras para la API: nunca incluyen la contraseña.</summary>
     Task<List<OnvifCameraDto>> GetAllOnvifCamerasAsync();
+
+    /// <summary>Cámaras con la contraseña descifrada, solo para uso interno (ONVIF y MediaMTX).</summary>
+    Task<List<OnvifCameraDto>> GetCamerasWithCredentialsAsync();
 
     Task<OnvifCameraDto?> GetCameraAsync(Guid id);
     Task<OnvifCameraDto> CreateCameraAsync(OnvifCameraDto dto);
@@ -21,12 +25,21 @@ public class CameraService : ICameraService
     private readonly AppDbContext _context;
     private readonly ILogger<CameraService> _logger;
     private readonly IMediaMtxService _mediaMtxService;
+    private readonly ICredentialProtector _protector;
 
-    public CameraService(AppDbContext context, ILogger<CameraService> logger, IMediaMtxService mediaMtxService)
+    public CameraService(AppDbContext context, ILogger<CameraService> logger, IMediaMtxService mediaMtxService,
+                         ICredentialProtector protector)
     {
         _context = context;
         _logger = logger;
         _mediaMtxService = mediaMtxService;
+        _protector = protector;
+    }
+
+    public async Task<List<OnvifCameraDto>> GetCamerasWithCredentialsAsync()
+    {
+        var cameras = await _context.Cameras.AsNoTracking().ToListAsync();
+        return cameras.Select(c => MapToOnvifDto(c, conContrasena: true)).ToList();
     }
 
     public async Task<List<OnvifCameraDto>> GetAllOnvifCamerasAsync()
@@ -37,7 +50,7 @@ public class CameraService : ICameraService
                 .OrderByDescending(c => c.Name)
                 .ToListAsync();
 
-            return cameras.Select(MapToOnvifDto).ToList();
+            return cameras.Select(c => MapToOnvifDto(c)).ToList();
         }
         catch (Exception ex)
         {
@@ -73,30 +86,26 @@ public class CameraService : ICameraService
                     Host = dto.Host,
                     Port = dto.Port,
                     Username = dto.Username,
-                    Password = dto.Password
+                    Password = _protector.Protect(dto.Password)
                 };
 
                 _context.Cameras.Add(camera);
                 await _context.SaveChangesAsync();
 
-                // Crear DTO con el ID generado para agregar a MediaMTX
-                var cameraDto = MapToOnvifDto(camera);
-
-                // Agregar fuente a MediaMTX
-                bool mediaMtxSuccess = await _mediaMtxService.AddCameraSourceAsync(cameraDto);
+                // MediaMTX necesita la contraseña en claro para la URL RTSP
+                bool mediaMtxSuccess = await _mediaMtxService.AddCameraSourceAsync(MapToOnvifDto(camera, conContrasena: true));
 
                 if (!mediaMtxSuccess)
                 {
-                    _logger.LogError("❌ Error al agregar fuente en MediaMTX, revirtiendo transacción");
-                    await transaction.RollbackAsync();
-                    throw new Exception("Error agregando fuente de cámara a MediaMTX");
+                    // La transacción se revierte en el catch
+                    throw new InvalidOperationException("Error agregando fuente de cámara a MediaMTX");
                 }
 
                 await transaction.CommitAsync();
 
                 _logger.LogInformation("✅ Cámara creada y fuente agregada a MediaMTX: {CameraName} ({CameraId})", camera.Name, camera.Id);
 
-                return cameraDto;
+                return MapToOnvifDto(camera);
             }
             catch (Exception ex)
             {
@@ -125,14 +134,15 @@ public class CameraService : ICameraService
                 camera.Host = dto.Host;
                 camera.Port = dto.Port;
                 camera.Username = dto.Username;
-                camera.Password = dto.Password;
+                // La API no devuelve la contraseña: si llega vacía, se conserva la guardada
+                if (!string.IsNullOrEmpty(dto.Password))
+                    camera.Password = _protector.Protect(dto.Password);
 
                 _context.Cameras.Update(camera);
                 await _context.SaveChangesAsync();
 
                 // Actualizar fuente en MediaMTX
-                var cameraDto = MapToOnvifDto(camera);
-                bool mediaMtxSuccess = await _mediaMtxService.UpdateCameraSourceAsync(id, cameraDto);
+                bool mediaMtxSuccess = await _mediaMtxService.UpdateCameraSourceAsync(id, MapToOnvifDto(camera, conContrasena: true));
 
                 if (!mediaMtxSuccess)
                 {
@@ -191,7 +201,7 @@ public class CameraService : ICameraService
         }
     }
 
-    private OnvifCameraDto MapToOnvifDto(Camera camera)
+    private OnvifCameraDto MapToOnvifDto(Camera camera, bool conContrasena = false)
     {
         return new OnvifCameraDto
         {
@@ -200,7 +210,7 @@ public class CameraService : ICameraService
             Host = camera.Host,
             Port = camera.Port,
             Username = camera.Username,
-            Password = camera.Password
+            Password = conContrasena ? _protector.Unprotect(camera.Password) : string.Empty
         };
     }
 }

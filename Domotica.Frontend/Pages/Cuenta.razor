@@ -1,0 +1,108 @@
+@page "/cuenta"
+@using Domotica.Frontend.Services
+@using Domotica.Frontend.Components
+@inject HttpClient Http
+@inject AuthStateService Auth
+
+<PageTitle>Cuenta · Domótica</PageTitle>
+
+<NavToggle />
+
+<div class="container cuenta">
+    <div class="card">
+        <h2 class="card-title">Mi cuenta</h2>
+        <p>Usuario <strong>@Auth.Session?.Username</strong> · rol <strong>@Auth.Session?.Role</strong></p>
+
+        <h3 class="cuenta-sub">Cambiar contraseña</h3>
+        <EditForm Model="_cambio" OnValidSubmit="CambiarAsync">
+            <label class="form-label" for="actual">Contraseña actual</label>
+            <InputText id="actual" type="password" class="form-control" @bind-Value="_cambio.CurrentPassword" autocomplete="current-password" />
+            <label class="form-label mt-2" for="nueva">Contraseña nueva (mín. 8 caracteres)</label>
+            <InputText id="nueva" type="password" class="form-control" @bind-Value="_cambio.NewPassword" autocomplete="new-password" />
+            <button class="btn btn-primary mt-3" type="submit">Cambiar</button>
+            @if (_msgClave != null) { <span class="cuenta-msg">@_msgClave</span> }
+        </EditForm>
+
+        <button class="btn btn-outline-secondary mt-4" @onclick="Auth.SignOutAsync">Cerrar sesión</button>
+    </div>
+
+    @if (Auth.IsAdmin)
+    {
+        <div class="card mt-3">
+            <h2 class="card-title">Usuarios</h2>
+            <table class="table">
+                <thead><tr><th>Usuario</th><th>Rol</th><th></th></tr></thead>
+                <tbody>
+                    @foreach (var u in _usuarios)
+                    {
+                        <tr>
+                            <td>@u.Username</td>
+                            <td>@u.Role</td>
+                            <td class="text-end">
+                                @if (u.Username != Auth.Session?.Username)
+                                {
+                                    <button class="btn btn-sm btn-outline-danger" @onclick="() => BorrarAsync(u)">Borrar</button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+
+            <h3 class="cuenta-sub">Añadir usuario</h3>
+            <EditForm Model="_nuevo" OnValidSubmit="CrearAsync">
+                <div class="cuenta-fila">
+                    <InputText class="form-control" placeholder="Usuario" @bind-Value="_nuevo.Username" />
+                    <InputText class="form-control" type="password" placeholder="Contraseña" @bind-Value="_nuevo.Password" autocomplete="new-password" />
+                    <InputSelect class="form-select" @bind-Value="_nuevo.Role">
+                        <option value="@Roles.Residente">Residente</option>
+                        <option value="@Roles.Administrador">Administrador</option>
+                    </InputSelect>
+                    <button class="btn btn-primary" type="submit">Añadir</button>
+                </div>
+            </EditForm>
+            @if (_msgUsuarios != null) { <p class="cuenta-msg">@_msgUsuarios</p> }
+        </div>
+    }
+</div>
+
+@code {
+    private ChangePasswordRequest _cambio = new();
+    private CreateUserRequest _nuevo = new();
+    private List<UserDto> _usuarios = new();
+    private string? _msgClave;
+    private string? _msgUsuarios;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Auth.IsAdmin) await CargarUsuariosAsync();
+    }
+
+    private async Task CargarUsuariosAsync()
+        => _usuarios = await Http.GetFromJsonAsync<List<UserDto>>("api/users") ?? new();
+
+    private async Task CambiarAsync()
+    {
+        var r = await Http.PostAsJsonAsync("api/auth/password", _cambio);
+        _msgClave = r.IsSuccessStatusCode ? "Contraseña cambiada." : await ApiErrors.LeerAsync(r);
+        if (r.IsSuccessStatusCode) _cambio = new();
+    }
+
+    private async Task CrearAsync()
+    {
+        var r = await Http.PostAsJsonAsync("api/users", _nuevo);
+        _msgUsuarios = r.IsSuccessStatusCode ? $"Usuario «{_nuevo.Username}» creado." : await ApiErrors.LeerAsync(r);
+        if (r.IsSuccessStatusCode)
+        {
+            _nuevo = new();
+            await CargarUsuariosAsync();
+        }
+    }
+
+    private async Task BorrarAsync(UserDto u)
+    {
+        var r = await Http.DeleteAsync($"api/users/{u.Id}");
+        _msgUsuarios = r.IsSuccessStatusCode ? $"Usuario «{u.Username}» borrado." : await ApiErrors.LeerAsync(r);
+        await CargarUsuariosAsync();
+    }
+}

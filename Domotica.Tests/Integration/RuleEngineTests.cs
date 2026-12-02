@@ -28,7 +28,7 @@ public class RuleEngineTests : IClassFixture<DomoticaApiFactory>, IAsyncLifetime
     public RuleEngineTests(DomoticaApiFactory factory)
     {
         _factory = factory;
-        _http = factory.CreateClient();
+        _http = factory.CreateAdminClient();
     }
 
     public async Task InitializeAsync()

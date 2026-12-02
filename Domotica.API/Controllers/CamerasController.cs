@@ -1,3 +1,4 @@
+﻿using Microsoft.AspNetCore.Authorization;
 using Domotica.API.Services;
 using Domotica.Shared.Models;
 using Microsoft.AspNetCore.Mvc;
@@ -52,6 +53,7 @@ public class CamerasController : ControllerBase
         }
     }
 
+    [Authorize(Roles = Roles.Administrador)]
     [HttpPost]
     public async Task<ActionResult<OnvifCameraDto>> CreateCamera([FromBody] OnvifCameraDto dto)
     {
@@ -73,6 +75,7 @@ public class CamerasController : ControllerBase
         }
     }
 
+    [Authorize(Roles = Roles.Administrador)]
     [HttpPut("{id}")]
     public async Task<IActionResult> UpdateCamera(Guid id, [FromBody] OnvifCameraDto dto)
     {
@@ -97,6 +100,7 @@ public class CamerasController : ControllerBase
         }
     }
 
+    [Authorize(Roles = Roles.Administrador)]
     [HttpDelete("{id}")]
     public async Task<IActionResult> DeleteCamera(Guid id)
     {
@@ -115,6 +119,7 @@ public class CamerasController : ControllerBase
         }
     }
 
+    [Authorize(Roles = Roles.Administrador)]
     [HttpPost("reload")]
     public async Task<IActionResult> ReloadCameras()
     {

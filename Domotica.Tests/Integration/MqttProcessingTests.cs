@@ -50,7 +50,7 @@ public class MqttProcessingTests : IClassFixture<DomoticaApiFactory>, IAsyncLife
 
     public async Task InitializeAsync()
     {
-        _factory.CreateClient(); // arranca la API y crea la BD
+        _factory.CreateAdminClient(); // arranca la API y crea la BD
         // Instancia real de MqttService (sin conectar al bróker) con los servicios de la API
         _mqtt = ActivatorUtilities.CreateInstance<MqttService>(_factory.Services);
         _engine = _factory.Services.GetRequiredService<RuleEngineService>();
@@ -182,7 +182,7 @@ public class MqttProcessingTests : IClassFixture<DomoticaApiFactory>, IAsyncLife
             Assert.False(await db.PropertyReadings.AnyAsync(r => r.PropertyName == "linkquality"));
         }
 
-        var http = _factory.CreateClient();
+        var http = _factory.CreateAdminClient();
         var series = await http.GetFromJsonAsync<List<HistorySeriesDto>>("api/history/series");
         var serie = Assert.Single(series!, s => s.DeviceId == Termo && s.PropertyName == "temperature");
         Assert.Equal("Termo salon", serie.DeviceName);
@@ -197,7 +197,7 @@ public class MqttProcessingTests : IClassFixture<DomoticaApiFactory>, IAsyncLife
     [Fact]
     public async Task El_historico_rechaza_un_intervalo_invertido_y_borra_las_lecturas_antiguas()
     {
-        var http = _factory.CreateClient();
+        var http = _factory.CreateAdminClient();
         var r = await http.GetAsync($"api/history/{Termo}/temperature?from=2026-12-02T10:00:00Z&to=2026-12-01T10:00:00Z");
         Assert.Equal(System.Net.HttpStatusCode.BadRequest, r.StatusCode);
 
@@ -228,7 +228,7 @@ public class MqttProcessingTests : IClassFixture<DomoticaApiFactory>, IAsyncLife
             Trigger = new Trigger { Kind = TriggerKind.DeviceEvent, DeviceId = Puerta, Property = "contact", Value = "open" },
             Actions = [new Action { Kind = ActionKind.ControlDevice, DeviceId = Enchufe, Property = "state", Value = "ON" }]
         };
-        var http = _factory.CreateClient();
+        var http = _factory.CreateAdminClient();
         (await http.PostAsJsonAsync("api/rules",
             new AutomationRuleDto { Name = "Luz entrada", Condition = JsonSerializer.Serialize(def), Enabled = true }))
             .EnsureSuccessStatusCode();

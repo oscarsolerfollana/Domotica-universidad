@@ -1,7 +1,13 @@
 ﻿using Domotica.API;
 using Domotica.API.Data;
+using System.Threading.RateLimiting;
 using Domotica.API.Services;
+using Domotica.Shared.Models;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Tokens;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -65,6 +71,56 @@ builder.Services.AddHttpClient<IMediaMtxService, MediaMtxService>();
 builder.Services.AddControllers();
 builder.Services.AddProblemDetails();
 
+// ── Seguridad (RNF06) ───────────────────────────────────────────────
+// Claves de Data Protection junto a la base de datos: cifran las credenciales de las cámaras.
+builder.Services.AddDataProtection()
+    .SetApplicationName("Domotica")
+    .PersistKeysToFileSystem(new DirectoryInfo(
+        builder.Configuration["AppConfig:DataProtectionKeysPath"] ?? "data/keys"));
+builder.Services.AddSingleton<ICredentialProtector, CredentialProtector>();
+
+// Autenticación con tokens JWT y dos roles (Administrador y Residente)
+builder.Services.AddSingleton<JwtKeyProvider>();
+builder.Services.AddScoped<AuthService>();
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
+builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
+    .Configure<JwtKeyProvider>((o, keys) =>
+    {
+        o.MapInboundClaims = false;
+        o.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidIssuer = AuthService.Issuer,
+            ValidAudience = AuthService.Issuer,
+            IssuerSigningKey = keys.Key,
+            NameClaimType = System.Security.Claims.ClaimTypes.Name,
+            RoleClaimType = System.Security.Claims.ClaimTypes.Role,
+            ClockSkew = TimeSpan.FromMinutes(1)
+        };
+        // El navegador no puede enviar cabeceras en el WebSocket de SignalR: el token va en la URL
+        o.Events = new JwtBearerEvents
+        {
+            OnMessageReceived = ctx =>
+            {
+                var token = ctx.Request.Query["access_token"];
+                if (!string.IsNullOrEmpty(token) && ctx.HttpContext.Request.Path.StartsWithSegments("/sensorhub"))
+                    ctx.Token = token;
+                return Task.CompletedTask;
+            }
+        };
+    });
+// Todo exige sesión salvo lo marcado con [AllowAnonymous]
+builder.Services.AddAuthorization(o => o.FallbackPolicy =
+    new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
+
+// Como mucho 10 intentos de inicio de sesión por minuto y dirección IP
+builder.Services.AddRateLimiter(o =>
+{
+    o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    o.AddPolicy("login", ctx => RateLimitPartition.GetFixedWindowLimiter(
+        ctx.Connection.RemoteIpAddress?.ToString() ?? "desconocida",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) }));
+});
+
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
 
@@ -100,25 +156,33 @@ using (var scope = app.Services.CreateScope())
         foreach (var p in badProps) p.ValuesJson = null;
         db.SaveChanges();
     }
+
+    // Cifrar las contraseñas de cámaras guardadas en claro por versiones anteriores
+    var protector = scope.ServiceProvider.GetRequiredService<ICredentialProtector>();
+    var enClaro = db.Cameras.AsEnumerable().Where(c => !string.IsNullOrEmpty(c.Password) && !protector.IsProtected(c.Password)).ToList();
+    foreach (var c in enClaro) c.Password = protector.Protect(c.Password);
+    if (enClaro.Count > 0) db.SaveChanges();
 }
 
 // ✅ IMPORTANTE: UseCors() DEBE ir antes de MapControllers()
 #if DEBUG
 app.UseCors("DomoticaPolicy");
 #endif
+app.UseRateLimiter();
+app.UseAuthentication();
+app.UseAuthorization();
+
 app.MapHub<DomoticaHub>("/sensorhub");
 
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
 {
-    app.MapOpenApi();
+    app.MapOpenApi().AllowAnonymous();
     // En desarrollo, no redirigir a HTTPS para evitar problemas CORS
 }
 
 // Comentar en desarrollo para evitar problemas con CORS
 // app.UseHttpsRedirection();
-
-app.UseAuthorization();
 
 app.MapControllers();
 

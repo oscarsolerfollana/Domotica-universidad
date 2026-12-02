@@ -113,6 +113,18 @@ namespace Domotica.API.Data
                 "ON \"PropertyReadings\" (\"DeviceId\", \"PropertyName\", \"TimestampUtc\")";
             cmd.ExecuteNonQuery();
 
+            // Usuarios (RNF06)
+            cmd.CommandText =
+                "CREATE TABLE IF NOT EXISTS \"Users\" (" +
+                "\"Id\" TEXT NOT NULL CONSTRAINT \"PK_Users\" PRIMARY KEY," +
+                "\"Username\" TEXT NOT NULL," +
+                "\"PasswordHash\" TEXT NOT NULL," +
+                "\"Role\" TEXT NOT NULL," +
+                "\"CreatedAtUtc\" TEXT NOT NULL)";
+            cmd.ExecuteNonQuery();
+            cmd.CommandText = "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_Users_Username\" ON \"Users\" (\"Username\")";
+            cmd.ExecuteNonQuery();
+
             if (abiertaAqui) conn.Close();
         }
 
@@ -126,6 +138,10 @@ namespace Domotica.API.Data
 
             modelBuilder.Entity<DevicePropertyValue>()
                 .HasIndex(v => new { v.DeviceId, v.PropertyName })
+                .IsUnique();
+
+            modelBuilder.Entity<AppUser>()
+                .HasIndex(u => u.Username)
                 .IsUnique();
 
             modelBuilder.Entity<PropertyReading>()
@@ -152,6 +168,7 @@ namespace Domotica.API.Data
 
         public DbSet<SensorState> SensorStates => Set<SensorState>();
         public DbSet<PropertyReading> PropertyReadings => Set<PropertyReading>();
+        public DbSet<AppUser> Users => Set<AppUser>();
         public DbSet<Domotica.API.Data.Entities.AlertState> AlertaStates => Set<Domotica.API.Data.Entities.AlertState>();
         public DbSet<HomeModeState> HomeModes => Set<HomeModeState>();
         public DbSet<ZigbeePhysicalDevice> ZigbeeDevices => Set<ZigbeePhysicalDevice>();

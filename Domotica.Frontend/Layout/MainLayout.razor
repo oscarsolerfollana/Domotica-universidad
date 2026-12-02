@@ -1,6 +1,37 @@
-﻿@inherits LayoutComponentBase
-<div class="page">
-    <main>
-        @Body
-    </main>
-</div>
+@inherits LayoutComponentBase
+@using Domotica.Frontend.Services
+@inject AuthStateService Auth
+@inject NavigationManager Nav
+
+@if (_permitido)
+{
+    <div class="page">
+        <main>
+            @Body
+        </main>
+    </div>
+}
+
+@code {
+    // Sin sesión solo se puede ver /login; la administración solo es para administradores (RNF06).
+    private bool _permitido;
+
+    protected override void OnParametersSet()
+    {
+        var ruta = "/" + Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0];
+        if (ruta.Equals("/login", StringComparison.OrdinalIgnoreCase))
+            _permitido = true;
+        else if (!Auth.IsAuthenticated)
+            Redirigir("/login");
+        else if (ruta.StartsWith("/admin", StringComparison.OrdinalIgnoreCase) && !Auth.IsAdmin)
+            Redirigir("/visualizacion/inicio");
+        else
+            _permitido = true;
+    }
+
+    private void Redirigir(string destino)
+    {
+        _permitido = false;
+        Nav.NavigateTo(destino, replace: true);
+    }
+}

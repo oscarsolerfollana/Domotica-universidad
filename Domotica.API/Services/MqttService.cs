@@ -61,10 +61,12 @@ public class MqttService : BackgroundService, IMqttService
         var factory = new MqttClientFactory();
         _client = factory.CreateMqttClient();
 
-        _options = new MqttClientOptionsBuilder()
+        var opciones = new MqttClientOptionsBuilder()
             .WithClientId("Domotica.API")
-            .WithTcpServer(_appConfig.Value.MqttBrokerUrl, _appConfig.Value.MqttBrokerPort)
-            .Build();
+            .WithTcpServer(_appConfig.Value.MqttBrokerUrl, _appConfig.Value.MqttBrokerPort);
+        if (!string.IsNullOrEmpty(_appConfig.Value.MqttUsername))
+            opciones = opciones.WithCredentials(_appConfig.Value.MqttUsername, _appConfig.Value.MqttPassword);
+        _options = opciones.Build();
         _zigbeePairingService = zigbeePairingService;
     }
 

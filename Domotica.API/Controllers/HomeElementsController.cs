@@ -1,3 +1,4 @@
+﻿using Microsoft.AspNetCore.Authorization;
 using Domotica.API.Services;
 using Domotica.Shared.Models;
 using Microsoft.AspNetCore.Mvc;
@@ -36,6 +37,7 @@ namespace Domotica.API.Controllers
         }
 
         // POST api/home-elements
+        [Authorize(Roles = Roles.Administrador)]
         [HttpPost]
         public async Task<ActionResult<HomeElementDto>> Create([FromBody] SaveHomeElementRequest request)
         {
@@ -44,6 +46,7 @@ namespace Domotica.API.Controllers
         }
 
         // PUT api/home-elements/{id}
+        [Authorize(Roles = Roles.Administrador)]
         [HttpPut("{id:guid}")]
         public async Task<ActionResult<HomeElementDto>> Update(Guid id, [FromBody] SaveHomeElementRequest request)
         {
@@ -53,6 +56,7 @@ namespace Domotica.API.Controllers
         }
 
         // DELETE api/home-elements/{id}
+        [Authorize(Roles = Roles.Administrador)]
         [HttpDelete("{id:guid}")]
         public async Task<IActionResult> Delete(Guid id)
         {

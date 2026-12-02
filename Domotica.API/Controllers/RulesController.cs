@@ -1,3 +1,4 @@
+﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Domotica.API.Data;
@@ -7,6 +8,7 @@ using Domotica.Shared.Models;
 
 namespace Domotica.API.Controllers
 {
+    [Authorize(Roles = Roles.Administrador)]
     [ApiController]
     [Route("api/[controller]")]
     public class RulesController : ControllerBase
