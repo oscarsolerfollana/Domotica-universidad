@@ -55,6 +55,8 @@ builder.Services.AddScoped<HomeElementsService>();
 builder.Services.AddScoped<ScenesService>();
 builder.Services.AddScoped<ICameraService, CameraService>();
 builder.Services.AddScoped<ZigbeePropertyService>();
+builder.Services.AddScoped<HistoryService>();
+builder.Services.AddHostedService<HistoryCleanupService>();
 builder.Services.AddSingleton<ZigbeePairingService>();
 builder.Services.AddSingleton<IMqttService, MqttService>();
 builder.Services.AddSingleton<IOnvifService, OnvifService>();

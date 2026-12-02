@@ -377,7 +377,7 @@ public class MqttService : BackgroundService, IMqttService
             }
 
             // ── Persistencia dinámica de todas las propiedades del payload ───
-            await PersistDynamicPropertiesAsync(device.IeeeAddress, root);
+            await PersistDynamicPropertiesAsync(device.IeeeAddress, root, data);
         }
         catch (JsonException jsonEx)
         {
@@ -394,7 +394,8 @@ public class MqttService : BackgroundService, IMqttService
     /// Persiste dinámicamente todas las propiedades del payload JSON de un dispositivo
     /// en la tabla DevicePropertyValues (upsert por DeviceId + PropertyName).
     /// </summary>
-    private async Task PersistDynamicPropertiesAsync(string ieeeAddress, JsonElement root)
+    private async Task PersistDynamicPropertiesAsync(string ieeeAddress, JsonElement root,
+                                                     IReadOnlyDictionary<string, object> declaredValues)
     {
         try
         {
@@ -415,6 +416,20 @@ public class MqttService : BackgroundService, IMqttService
                 var value = prop.Value.ValueKind == JsonValueKind.String
                     ? prop.Value.GetString()
                     : prop.Value.ToString();
+
+                // Histórico (RF15): una lectura por cada cambio de valor de una propiedad declarada
+                if (declaredValues.TryGetValue(prop.Name, out var typed)
+                    && (!existingValues.TryGetValue(prop.Name, out var previo) || previo.Value != value))
+                {
+                    db.PropertyReadings.Add(new Data.Entities.PropertyReading
+                    {
+                        DeviceId     = ieeeAddress,
+                        PropertyName = prop.Name,
+                        Value        = value ?? string.Empty,
+                        NumericValue = HistoryService.ToNumeric(typed),
+                        TimestampUtc = now
+                    });
+                }
 
                 if (existingValues.TryGetValue(prop.Name, out var existing))
                 {

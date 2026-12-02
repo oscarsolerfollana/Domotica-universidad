@@ -165,6 +165,61 @@ public class MqttProcessingTests : IClassFixture<DomoticaApiFactory>, IAsyncLife
     }
 
     [Fact]
+    public async Task El_historico_guarda_cada_cambio_de_valor_y_se_consulta_por_la_API()
+    {
+        // Mismo valor dos veces: solo se guarda una lectura; el cambio posterior añade otra
+        await _mqtt.ProcessIncomingForTestsAsync("zigbee2mqtt/Termo salon", """{ "temperature": 30.1 }""");
+        await _mqtt.ProcessIncomingForTestsAsync("zigbee2mqtt/Termo salon", """{ "temperature": 30.1 }""");
+        await _mqtt.ProcessIncomingForTestsAsync("zigbee2mqtt/Termo salon", """{ "temperature": 30.7, "linkquality": 80 }""");
+
+        var db = NuevoContexto(out var scope);
+        using (scope)
+        {
+            var lecturas = await db.PropertyReadings.Where(r => r.DeviceId == Termo && r.PropertyName == "temperature").ToListAsync();
+            Assert.Single(lecturas, r => r.Value == "30.1");
+            Assert.Single(lecturas, r => r.Value == "30.7" && r.NumericValue == 30.7);
+            // linkquality no es una propiedad declarada: no entra en el histórico
+            Assert.False(await db.PropertyReadings.AnyAsync(r => r.PropertyName == "linkquality"));
+        }
+
+        var http = _factory.CreateClient();
+        var series = await http.GetFromJsonAsync<List<HistorySeriesDto>>("api/history/series");
+        var serie = Assert.Single(series!, s => s.DeviceId == Termo && s.PropertyName == "temperature");
+        Assert.Equal("Termo salon", serie.DeviceName);
+        Assert.Equal("°C", serie.Unit);
+
+        var resultado = await http.GetFromJsonAsync<HistoryResultDto>($"api/history/{Termo}/temperature");
+        Assert.Contains(resultado!.Points, p => p.NumericValue == 30.7);
+        Assert.True(resultado.Max >= 30.7);
+        Assert.Equal(resultado.Points.OrderBy(p => p.TimestampUtc).Select(p => p.TimestampUtc), resultado.Points.Select(p => p.TimestampUtc));
+    }
+
+    [Fact]
+    public async Task El_historico_rechaza_un_intervalo_invertido_y_borra_las_lecturas_antiguas()
+    {
+        var http = _factory.CreateClient();
+        var r = await http.GetAsync($"api/history/{Termo}/temperature?from=2026-12-02T10:00:00Z&to=2026-12-01T10:00:00Z");
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, r.StatusCode);
+
+        var db = NuevoContexto(out var scope);
+        using (scope)
+        {
+            db.PropertyReadings.Add(new Domotica.API.Data.Entities.PropertyReading
+            {
+                DeviceId = Termo, PropertyName = "humidity", Value = "40", NumericValue = 40,
+                TimestampUtc = DateTime.UtcNow.AddDays(-400)
+            });
+            await db.SaveChangesAsync();
+
+            var history = scope.ServiceProvider.GetRequiredService<HistoryService>();
+            var borradas = await history.PurgeAsync(DateTime.UtcNow.AddDays(-365));
+
+            Assert.True(borradas >= 1);
+            Assert.False(await db.PropertyReadings.AnyAsync(x => x.TimestampUtc < DateTime.UtcNow.AddDays(-365)));
+        }
+    }
+
+    [Fact]
     public async Task De_extremo_a_extremo_abrir_la_puerta_publica_la_orden_al_enchufe()
     {
         // Regla: si la puerta se abre, encender la luz de la entrada

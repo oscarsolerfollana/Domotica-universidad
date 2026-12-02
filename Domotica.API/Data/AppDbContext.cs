@@ -98,6 +98,21 @@ namespace Domotica.API.Data
                 "ON \"DevicePropertyValues\" (\"DeviceId\", \"PropertyName\")";
             cmd.ExecuteNonQuery();
 
+            // Histórico de lecturas (RF15)
+            cmd.CommandText =
+                "CREATE TABLE IF NOT EXISTS \"PropertyReadings\" (" +
+                "\"Id\" INTEGER NOT NULL CONSTRAINT \"PK_PropertyReadings\" PRIMARY KEY AUTOINCREMENT," +
+                "\"DeviceId\" TEXT NOT NULL," +
+                "\"PropertyName\" TEXT NOT NULL," +
+                "\"Value\" TEXT NOT NULL," +
+                "\"NumericValue\" REAL NULL," +
+                "\"TimestampUtc\" TEXT NOT NULL)";
+            cmd.ExecuteNonQuery();
+            cmd.CommandText =
+                "CREATE INDEX IF NOT EXISTS \"IX_PropertyReadings_DeviceId_PropertyName_TimestampUtc\" " +
+                "ON \"PropertyReadings\" (\"DeviceId\", \"PropertyName\", \"TimestampUtc\")";
+            cmd.ExecuteNonQuery();
+
             if (abiertaAqui) conn.Close();
         }
 
@@ -112,6 +127,9 @@ namespace Domotica.API.Data
             modelBuilder.Entity<DevicePropertyValue>()
                 .HasIndex(v => new { v.DeviceId, v.PropertyName })
                 .IsUnique();
+
+            modelBuilder.Entity<PropertyReading>()
+                .HasIndex(r => new { r.DeviceId, r.PropertyName, r.TimestampUtc });
 
             modelBuilder.Entity<DeviceProperty>()
                 .HasOne(c => c.Settings)
@@ -133,7 +151,7 @@ namespace Domotica.API.Data
         }
 
         public DbSet<SensorState> SensorStates => Set<SensorState>();
-        public DbSet<SensorStateHistory> SensorStateHistories => Set<SensorStateHistory>();
+        public DbSet<PropertyReading> PropertyReadings => Set<PropertyReading>();
         public DbSet<Domotica.API.Data.Entities.AlertState> AlertaStates => Set<Domotica.API.Data.Entities.AlertState>();
         public DbSet<HomeModeState> HomeModes => Set<HomeModeState>();
         public DbSet<ZigbeePhysicalDevice> ZigbeeDevices => Set<ZigbeePhysicalDevice>();
